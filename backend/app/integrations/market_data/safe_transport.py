@@ -158,7 +158,11 @@ class SafeProviderTransport:
         sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
 
     def _read_json_response(self, sock: Any) -> bytes:
-        stream = sock.makefile("rb")
+        # Explicitly close the buffered file wrapper before the underlying TLS socket.
+        with sock.makefile("rb") as stream:
+            return self._parse_json_stream(stream)
+
+    def _parse_json_stream(self, stream: Any) -> bytes:
         consumed = 0
 
         def read_header_line() -> bytes:
