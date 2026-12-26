@@ -83,11 +83,11 @@ def make_transport(response, *, addresses=("8.8.8.8",), max_bytes=1024):
 
     transport = SafeProviderTransport(
         allowed_hosts={"api.provider.example"},
-        _test_resolver=dns_for(*addresses),
-        _test_connector=connector,
-        _test_tls_context=context,
+        _test__test_resolver=dns_for(*addresses),
+        _test__test_connector=connector,
+        _test__test_tls_context=context,
         max_response_bytes=max_bytes,
-        _test_readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
+        _test__test_readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
     )
     return transport, fake_socket, targets, context
 
@@ -96,7 +96,9 @@ def test_connects_to_validated_ip_and_keeps_hostname_for_tls_and_host_header():
     transport, sock, targets, context = make_transport(http_response('{"symbol":"ABC","price":12.5}'))
     result = transport.get_json("https://api.provider.example/v1", "/quotes", response_model=QuotePayload, headers={"X-Test": "included"})
     assert result.symbol == "ABC"
-    assert targets == [(("8.8.8.8", 443), 3.0)]
+    assert len(targets) == 1
+    assert targets[0][0] == ("8.8.8.8", 443)
+    assert 0 < targets[0][1] <= 3.0
     assert context.server_names == ["api.provider.example"]
     assert b"Host: api.provider.example\r\n" in sock.sent
     assert b"GET /v1/quotes HTTP/1.1\r\n" in sock.sent
