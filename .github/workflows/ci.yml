@@ -9,6 +9,22 @@ on:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: investai
+          POSTGRES_USER: investai
+          POSTGRES_PASSWORD: investai_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U investai -d investai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
     defaults:
       run:
         working-directory: backend
@@ -20,7 +36,12 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - run: pytest -q
+      - name: Apply database migrations
+        run: alembic upgrade head
+      - name: Verify migration state
+        run: alembic current
+      - name: Run backend tests
+        run: pytest -q
 
   frontend-build:
     runs-on: ubuntu-latest
