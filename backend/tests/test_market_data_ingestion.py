@@ -46,6 +46,16 @@ def client():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    # SQLite legacy transaction mode does not BEGIN on SELECT. Explicitly
+    # begin outer transactions so released SAVEPOINTs cannot commit alone.
+    @event.listens_for(engine, "connect")
+    def _sqlite_disable_legacy_transaction_control(dbapi_connection, _record):
+        dbapi_connection.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def _sqlite_emit_begin(connection):
+        connection.exec_driver_sql("BEGIN")
+
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
 
