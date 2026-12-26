@@ -139,6 +139,19 @@ def test_rejects_chunked_and_compressed_responses():
             transport.get_json("https://api.provider.example", "/data")
 
 
+def test_rejects_truncated_body_and_oversized_headers():
+    truncated = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: 5\\r\\n\\r\\n{}"
+    transport, *_ = make_transport(truncated)
+    with pytest.raises(ProviderTransportError, match="truncado"):
+        transport.get_json("https://api.provider.example", "/data")
+
+    oversized = b"HTTP/1.1 200 OK\\r\\nX-Large: " + (b"a" * 128) + b"\\r\\nContent-Length: 2\\r\\nContent-Type: application/json\\r\\n\\r\\n{}"
+    transport, *_ = make_transport(oversized)
+    transport.max_header_bytes = 64
+    with pytest.raises(ProviderTransportError, match="cabeçalhos"):
+        transport.get_json("https://api.provider.example", "/data")
+
+
 def test_rejects_oversized_body_before_reading_it():
     transport, *_ = make_transport(http_response("123456789"), max_bytes=8)
     with pytest.raises(ProviderTransportError, match="limite máximo"):
