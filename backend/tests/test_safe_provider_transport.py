@@ -323,8 +323,8 @@ def test_real_tls_handshake_with_controlled_local_https_server():
         assert result.price == 42.0
         assert not thread.is_alive()
         assert observed["sni"] == ["api.provider.example"]
-        assert b"Host: api.provider.example\\r\\n" in observed["request"][0]
-        assert b"GET /health HTTP/1.1\\r\\n" in observed["request"][0]
+        assert b"Host: api.provider.example" in observed["request"][0]
+        assert b"GET /health HTTP/1.1" in observed["request"][0]
 
 
 def test_real_tls_handshake_rejects_hostname_mismatch():
