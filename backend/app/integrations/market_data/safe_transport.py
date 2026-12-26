@@ -87,7 +87,6 @@ class SafeProviderTransport:
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         """Perform a bounded GET and optionally validate its JSON against Pydantic."""
-        request_target = self._validate_request_path(path)
         safe_headers = self._validate_headers(headers or {})
         try:
             endpoint = validate_provider_endpoint(
@@ -95,7 +94,9 @@ class SafeProviderTransport:
                 allowed_hosts=self.allowed_hosts,
                 resolver=self.resolver,
             )
-        except ProviderEndpointError as exc:
+            base_path = urlsplit(base_url).path.rstrip("/")
+            request_target = self._validate_request_path(base_path + path)
+        except (ProviderEndpointError, ValueError) as exc:
             raise ProviderTransportError(str(exc)) from exc
 
         last_error: Exception | None = None
@@ -175,7 +176,7 @@ class SafeProviderTransport:
 
         status_line = read_header_line().decode("iso-8859-1").strip()
         parts = status_line.split(" ", 2)
-        if len(parts) < 2 or not parts[0].startswith("HTTP/1.") or not parts[1].isdigit():
+        if len(parts) < 2 or not parts[0].startswith("HTTP/1.") or len(parts[1]) != 3 or not parts[1].isdigit():
             raise ProviderTransportError("Status line HTTP inválida.")
         status_code = int(parts[1])
         if 300 <= status_code < 400:
@@ -205,8 +206,8 @@ class SafeProviderTransport:
         if "transfer-encoding" in response_headers:
             raise ProviderTransportError("Transfer-Encoding não é aceito; Content-Length explícito é obrigatório.")
         lengths = response_headers.get("content-length", [])
-        if len(lengths) != 1 or not lengths[0].isdigit():
-            raise ProviderTransportError("A resposta deve conter um único Content-Length válido.")
+        if len(lengths) != 1 or not lengths[0].isdigit() or len(lengths[0]) > len(str(self.max_response_bytes)):
+            raise ProviderTransportError("A resposta deve conter um único Content-Length válido e dentro do limite.")
         content_length = int(lengths[0])
         if content_length > self.max_response_bytes:
             raise ProviderTransportError("A resposta excede o limite máximo de bytes.")
