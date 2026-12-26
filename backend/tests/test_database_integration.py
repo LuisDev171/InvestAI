@@ -20,7 +20,7 @@ def test_postgres_connection_and_migrated_tables() -> None:
         ).scalars())
 
     assert current_database == "investai"
-    assert {"users", "data_sources", "assets", "alembic_version"}.issubset(tables)
+    assert {"users", "data_sources", "assets", "market_quotes", "alembic_version"}.issubset(tables)
 
 
 def test_asset_ticker_market_unique_constraint_is_enforced() -> None:
@@ -89,4 +89,48 @@ def test_asset_api_create_patch_and_deactivate_on_postgres() -> None:
         app.dependency_overrides.pop(get_db, None)
         with SessionLocal() as db:
             db.execute(delete(Asset).where(Asset.ticker == ticker))
+            db.commit()
+
+
+def test_market_quote_migration_and_api_on_postgres() -> None:
+    from uuid import uuid4
+    from app.models.market_quote import MarketQuote
+    from app.models.data_source import DataSource
+
+    suffix = uuid4().hex[:10].upper()
+    ticker = f"QCI-{suffix}"
+    source_name = f"Quote CI {suffix}"
+    source_id = None
+    asset_id = None
+    quote_id = None
+
+    def override_get_db():
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            source_response = client.post("/api/v1/data-sources", json={"name": source_name, "provider_type": "MOCK"})
+            assert source_response.status_code == 201, source_response.text
+            source_id = source_response.json()["id"]
+            asset_response = client.post("/api/v1/assets", json={"ticker": ticker, "name": "Quote PostgreSQL CI", "asset_class": "TEST", "market": "CI", "currency": "BRL"})
+            assert asset_response.status_code == 201, asset_response.text
+            asset_id = asset_response.json()["id"]
+            quote_response = client.post("/api/v1/market-data/quotes", json={"asset_id": asset_id, "data_source_id": source_id, "reference_date": "2026-12-25", "value": "987.1234567890", "currency": "BRL", "unit": "PRICE", "frequency": "DAILY"})
+            assert quote_response.status_code == 201, quote_response.text
+            quote_id = quote_response.json()["id"]
+            assert quote_response.json()["value"] == "987.1234567890"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        with SessionLocal() as db:
+            if quote_id is not None:
+                db.execute(delete(MarketQuote).where(MarketQuote.id == quote_id))
+            if asset_id is not None:
+                db.execute(delete(Asset).where(Asset.id == asset_id))
+            if source_id is not None:
+                db.execute(delete(DataSource).where(DataSource.id == source_id))
             db.commit()
