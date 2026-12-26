@@ -52,6 +52,8 @@ jobs:
         run: alembic current
       - name: Run backend tests
         run: pytest -q
+      - name: Verify real Redis and PostgreSQL outage recovery
+        run: python scripts/ci_dependency_recovery.py
 
   frontend-build:
     runs-on: ubuntu-latest
