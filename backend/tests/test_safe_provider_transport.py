@@ -99,6 +99,7 @@ def test_connects_to_validated_ip_and_keeps_hostname_for_tls_and_host_header():
     assert context.server_names == ["api.provider.example"]
     assert b"Host: api.provider.example\r\n" in sock.sent
     assert b"GET /v1/quotes HTTP/1.1\r\n" in sock.sent
+    assert b"X-Test: included" in sock.sent
     assert sock.closed
 
 
