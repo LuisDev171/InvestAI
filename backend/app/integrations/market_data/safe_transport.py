@@ -177,8 +177,10 @@ class SafeProviderTransport:
             "Connection: close",
             "User-Agent: InvestAI-SafeTransport/1.0",
         ]
-        lines.extend(f"{name}: {value}" for name, value in headers.items())
-        sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+        request_bytes = ("\\r\\n".join(lines) + "\\r\\n\\r\\n").encode("ascii")
+        if len(request_bytes) > 16_384:
+            raise ProviderTransportError("Cabeçalhos da requisição excedem o limite de 16 KiB.")
+        sock.sendall(request_bytes)
 
     def _read_json_response(self, sock: Any) -> bytes:
         """Read one bounded response under a single absolute read deadline."""
@@ -207,6 +209,10 @@ class SafeProviderTransport:
             if not chunk:
                 raise ProviderTransportError("Corpo HTTP truncado: Content-Length não foi atendido.")
             body.extend(chunk)
+        try:
+            bytes(body).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ProviderTransportError("O corpo JSON deve estar codificado em UTF-8.") from exc
         try:
             bytes(body).decode("utf-8")
         except UnicodeDecodeError as exc:
