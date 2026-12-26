@@ -20,7 +20,9 @@ REQUEST_DURATION = Histogram(
     "HTTP request duration in seconds.",
     ("method", "route"),
 )
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 _ACCESS_LOG = logging.getLogger("investai.access")
+_ACCESS_LOG.setLevel(logging.INFO)
 _SAFE_METHOD = re.compile(r"^[A-Z]{1,16}$")
 
 
