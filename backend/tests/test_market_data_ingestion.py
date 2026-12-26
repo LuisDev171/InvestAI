@@ -214,6 +214,24 @@ def test_mock_ingestion_is_rate_limited(client):
     assert response.headers["retry-after"] == "1"
 
 
+def test_invalid_symbol_does_not_consume_provider_permit(client):
+    http, guard = client
+    asset_id, source_id = create_inputs(http)
+    today = date.today().isoformat()
+    response = http.post(
+        "/api/v1/market-data/ingestions/mock",
+        json={
+            "asset_id": asset_id,
+            "data_source_id": source_id,
+            "symbol": "   ",
+            "start_date": today,
+            "end_date": today,
+        },
+    )
+    assert response.status_code == 422
+    assert guard.events == []
+
+
 def test_mock_ingestion_refuses_non_mock_sources(client):
     http, _ = client
     asset_id, source_id = create_inputs(http, provider_type="HTTP_API")
