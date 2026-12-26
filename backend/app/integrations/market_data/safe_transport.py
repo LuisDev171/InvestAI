@@ -12,6 +12,8 @@ import select
 import socket
 import time
 import ssl
+import queue
+import threading
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,6 +28,9 @@ from app.security.provider_endpoint import (
 
 class ProviderTransportError(RuntimeError):
     """A provider response or connection violated the transport contract."""
+
+
+_DNS_WORKERS = threading.BoundedSemaphore(4)
 
 
 class SafeProviderTransport:
@@ -43,13 +48,10 @@ class SafeProviderTransport:
         read_timeout: float = 5.0,
         max_response_bytes: int = 1_000_000,
         max_header_bytes: int = 16_384,
-        resolver: Callable = socket.getaddrinfo,
-        connector: Callable = socket.create_connection,
-        tls_context: ssl.SSLContext | None = None,
-        readiness_waiter: Callable = select.select,
+        resolver_timeout: float = 2.0,
     ) -> None:
-        if connect_timeout <= 0 or read_timeout <= 0:
-            raise ValueError("Timeouts devem ser positivos.")
+        if connect_timeout <= 0 or read_timeout <= 0 or resolver_timeout <= 0:
+            raise ValueError("Todos os timeouts devem ser positivos.")
         if max_response_bytes <= 0 or max_header_bytes <= 0:
             raise ValueError("Limites de resposta devem ser positivos.")
         self.allowed_hosts = frozenset(allowed_hosts)
@@ -57,12 +59,9 @@ class SafeProviderTransport:
         self.read_timeout = read_timeout
         self.max_response_bytes = max_response_bytes
         self.max_header_bytes = max_header_bytes
-        self.resolver = resolver
-        self.connector = connector
-        self.readiness_waiter = readiness_waiter
-        self.tls_context = tls_context or ssl.create_default_context()
-        if tls_context is None:
-            self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.resolver_timeout = resolver_timeout
+        self.tls_context = ssl.create_default_context()
+        self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
         if isinstance(self.tls_context, ssl.SSLContext):
             if (
                 self.tls_context.verify_mode != ssl.CERT_REQUIRED
@@ -94,26 +93,33 @@ class SafeProviderTransport:
         safe_headers = self._validate_headers(headers or {})
         validated_path = self._validate_request_path(path)
         try:
-            endpoint = validate_provider_endpoint(
-                base_url,
-                allowed_hosts=self.allowed_hosts,
-                resolver=self.resolver,
-            )
+            endpoint = self._validate_endpoint_with_deadline(base_url)
             base_path = urlsplit(base_url).path.rstrip("/")
             request_target = self._validate_request_path(base_path + validated_path)
         except (ProviderEndpointError, ValueError) as exc:
             raise ProviderTransportError(str(exc)) from exc
 
         last_error: Exception | None = None
+        connection_deadline = time.monotonic() + self.connect_timeout
         for address in endpoint.addresses:
+            remaining = connection_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            attempt_timeout = min(self.connect_timeout, remaining)
             raw_socket = None
             tls_socket = None
             try:
                 # Connect to the literal validated IP: no DNS lookup occurs here.
-                raw_socket = self.connector((address, endpoint.port), timeout=self.connect_timeout)
-                raw_socket.settimeout(self.connect_timeout)
+                raw_socket = socket.create_connection((address, endpoint.port), timeout=attempt_timeout)
+                remaining = connection_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ProviderTransportError("Prazo total de conexão HTTPS excedido.")
+                raw_socket.settimeout(remaining)
                 tls_socket = self.tls_context.wrap_socket(raw_socket, server_hostname=endpoint.hostname)
-                tls_socket.settimeout(self.read_timeout)
+                remaining = connection_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ProviderTransportError("Prazo total de conexão HTTPS excedido.")
+                tls_socket.settimeout(remaining)
                 self._send_request(tls_socket, endpoint.hostname, request_target, safe_headers)
                 payload = self._read_json_response(tls_socket)
                 decoded = json.loads(
@@ -131,12 +137,45 @@ class SafeProviderTransport:
                 raise
             except (OSError, ssl.SSLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
                 last_error = exc
+                if time.monotonic() >= connection_deadline:
+                    break
             finally:
                 if tls_socket is not None:
                     tls_socket.close()
                 elif raw_socket is not None:
                     raw_socket.close()
         raise ProviderTransportError("Não foi possível concluir uma conexão HTTPS segura com os IPs validados.") from last_error
+
+    def _validate_endpoint_with_deadline(self, base_url: str):
+        """Run blocking system DNS behind a bounded, process-wide worker budget.
+
+        Timed-out resolver threads are daemonized and retain their semaphore slot
+        until they exit, so a stuck system resolver cannot create unbounded threads.
+        """
+        if not _DNS_WORKERS.acquire(timeout=self.resolver_timeout):
+            raise ProviderTransportError("Limite global de consultas DNS concorrentes atingido.")
+        result_queue: queue.Queue = queue.Queue(maxsize=1)
+
+        def resolve() -> None:
+            try:
+                result_queue.put((True, validate_provider_endpoint(
+                    base_url, allowed_hosts=self.allowed_hosts, resolver=socket.getaddrinfo
+                )))
+            except BaseException as exc:
+                result_queue.put((False, exc))
+            finally:
+                _DNS_WORKERS.release()
+
+        threading.Thread(target=resolve, name="investai-provider-dns", daemon=True).start()
+        try:
+            succeeded, result = result_queue.get(timeout=self.resolver_timeout)
+        except queue.Empty as exc:
+            raise ProviderTransportError("Prazo máximo de resolução DNS excedido.") from exc
+        if not succeeded:
+            if isinstance(result, ProviderEndpointError):
+                raise result
+            raise ProviderTransportError("Falha inesperada na resolução DNS.") from result
+        return result
 
     @staticmethod
     def _reject_json_constant(value: str) -> Any:
@@ -214,10 +253,6 @@ class SafeProviderTransport:
             bytes(body).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ProviderTransportError("O corpo JSON deve estar codificado em UTF-8.") from exc
-        try:
-            bytes(body).decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ProviderTransportError("O corpo JSON deve estar codificado em UTF-8.") from exc
         return bytes(body)
 
     def _recv_before_deadline(self, sock: Any, max_bytes: int, deadline: float) -> bytes:
@@ -228,7 +263,7 @@ class SafeProviderTransport:
         if callable(pending) and pending() > 0:
             return sock.recv(max_bytes)
         try:
-            readable, _, _ = self.readiness_waiter([sock], [], [], remaining)
+            readable, _, _ = select.select([sock], [], [], remaining)
         except OSError as exc:
             raise ProviderTransportError("Falha ao aguardar dados HTTPS.") from exc
         if not readable or time.monotonic() >= deadline:
