@@ -82,3 +82,31 @@ def test_corrupted_circuit_state_fails_closed(redis_client):
     redis_client.hset(circuit_key,"state","unknown")
     with pytest.raises(ProviderResilienceUnavailable):
         guard.acquire("provider-corrupt")
+
+
+def test_concurrent_half_open_requests_allow_exactly_one_probe(redis_client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    guard = RedisProviderResilience(
+        redis_client,
+        rate_capacity=30,
+        circuit_failure_threshold=1,
+        circuit_reset_seconds=0.03,
+        half_open_lease_seconds=1,
+    )
+    failed = guard.acquire("provider-half-open-race")
+    guard.record_failure("provider-half-open-race", failed)
+    time.sleep(0.05)
+
+    def attempt(_):
+        return guard.acquire("provider-half-open-race")
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        permits = list(pool.map(attempt, range(32)))
+
+    probes = [permit for permit in permits if permit.allowed]
+    assert len(probes) == 1
+    assert probes[0].circuit_state == "half_open"
+    guard.record_success("provider-half-open-race", probes[0])
+    recovered = guard.acquire("provider-half-open-race")
+    assert recovered.allowed and recovered.circuit_state == "closed"
