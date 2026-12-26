@@ -51,14 +51,13 @@ A API de catálogo está disponível sob o prefixo `/api/v1`:
 | GET | `/api/v1/assets` | Lista ativos ativos, com filtros e paginação. |
 | GET | `/api/v1/assets/{asset_id}` | Consulta um ativo ativo pelo identificador. |
 | POST | `/api/v1/assets` | Cadastra um ativo. |
-| PUT | `/api/v1/assets/{asset_id}` | Atualiza os campos informados do ativo. |
+| PATCH | `/api/v1/assets/{asset_id}` | Atualiza parcialmente os campos informados. |
 | DELETE | `/api/v1/assets/{asset_id}` | Desativa o ativo sem apagar o histórico. |
 
-Filtros da listagem: `ticker`, `asset_class`, `market`, `q` (busca por ticker ou nome), `limit` (1–100), `offset` e `include_inactive` (padrão `false`). O catálogo normaliza códigos para maiúsculas, rejeita fontes de dados inexistentes/inativas e responde com HTTP 409 quando ticker e mercado já estão cadastrados.
+Filtros da listagem: `ticker`, `asset_class`, `market`, `q` (busca por ticker ou nome), `limit` (1–100), `offset` e `include_inactive` (padrão `false`). O catálogo normaliza códigos para maiúsculas, rejeita fontes de dados inexistentes/inativas e responde com HTTP 409 somente quando a constraint de unicidade de ticker e mercado é violada. Outros erros de integridade não são mascarados como duplicidade.
 
-A documentação OpenAPI pode ser consultada em `/docs` com a API em execução.
-
+A suíte usa SQLite isolado para testes rápidos de contrato e PostgreSQL na CI para validar migrações, constraints e o fluxo HTTP de criação, atualização parcial e desativação. A documentação OpenAPI pode ser consultada em `/docs` com a API em execução.
 
 ## Estado de segurança
 
-O catálogo atual é uma etapa de desenvolvimento. Antes de expor a API em uma rede pública, implemente autenticação, autorização por função/usuário, controles de abuso, configuração CORS restritiva e gestão de segredos. Não use o servidor de desenvolvimento como implantação de produção.
+O catálogo atual é uma etapa de desenvolvimento. A API ainda não possui autenticação ou autorização; portanto, não deve ser exposta a uma rede pública nem usada com dados pessoais ou financeiros reais. Antes de qualquer exposição, implemente autenticação, autorização por função/usuário, controles de abuso, configuração CORS restritiva, gestão de segredos e auditoria de acesso. Não use o servidor de desenvolvimento como implantação de produção.
