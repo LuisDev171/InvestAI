@@ -60,6 +60,31 @@ def test_readiness_fails_when_postgresql_is_unavailable(monkeypatch) -> None:
     delattr(app.state, "redis_client")
 
 
+def test_readiness_recovers_after_postgresql_returns(monkeypatch) -> None:
+    from app.api.routes import health as health_module
+
+    class HealthyRedis:
+        def ping(self):
+            return True
+
+    real_connect = health_module.engine.connect
+    attempts = {"count": 0}
+
+    def unavailable_once():
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise OSError("temporary postgres outage")
+        return real_connect()
+
+    app.state.redis_client = HealthyRedis()
+    monkeypatch.setattr(health_module.engine, "connect", unavailable_once)
+    first = client.get("/ready")
+    second = client.get("/ready")
+    assert first.status_code == 503
+    assert second.status_code == 200
+    delattr(app.state, "redis_client")
+
+
 def test_lifespan_initializes_and_closes_redis(monkeypatch) -> None:
     class FakeRedis:
         closed = False
