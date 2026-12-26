@@ -62,3 +62,16 @@ def test_redis_outage_fails_closed():
 @pytest.mark.parametrize("kwargs",[{"rate_capacity":True},{"rate_refill_per_second":float("inf")},{"circuit_failure_threshold":0},{"circuit_reset_seconds":0}])
 def test_invalid_policy_rejected(redis_client,kwargs):
     with pytest.raises(ValueError): RedisProviderResilience(redis_client,**kwargs)
+
+def test_concurrent_requests_never_exceed_shared_bucket(redis_client):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    guards=[RedisProviderResilience(redis_client,rate_capacity=7,rate_refill_per_second=0.001) for _ in range(4)]
+    results=[]; lock=threading.Lock()
+    def attempt(index):
+        result=guards[index % len(guards)].acquire("provider-concurrent")
+        with lock: results.append(result.allowed)
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        futures=[pool.submit(attempt,i) for i in range(40)]
+        for future in futures: future.result()
+    assert sum(results)==7
