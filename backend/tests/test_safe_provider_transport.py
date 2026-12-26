@@ -6,6 +6,7 @@ import tempfile
 import threading
 from pathlib import Path
 import json
+import time
 import socket
 import ssl
 
@@ -82,11 +83,11 @@ def make_transport(response, *, addresses=("8.8.8.8",), max_bytes=1024):
 
     transport = SafeProviderTransport(
         allowed_hosts={"api.provider.example"},
-        resolver=dns_for(*addresses),
-        connector=connector,
-        tls_context=context,
+        _test_resolver=dns_for(*addresses),
+        _test_connector=connector,
+        _test_tls_context=context,
         max_response_bytes=max_bytes,
-        readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
+        _test_readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
     )
     return transport, fake_socket, targets, context
 
@@ -386,3 +387,52 @@ def test_real_tls_handshake_rejects_hostname_mismatch():
             transport.get_json("https://wrong.provider.example", "/health")
         thread.join(timeout=3)
         assert observed["sni"] == ["wrong.provider.example"]
+
+
+
+def test_dns_resolution_has_a_hard_deadline_and_bounded_workers(monkeypatch):
+    def blocked_dns(*args, **kwargs):
+        time.sleep(0.15)
+        return dns_for("8.8.8.8")(*args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", blocked_dns)
+    transport = SafeProviderTransport(
+        allowed_hosts={"api.provider.example"},
+        resolver_timeout=0.02,
+    )
+    started = time.monotonic()
+    with pytest.raises(ProviderTransportError, match="resolução DNS excedido"):
+        transport.get_json("https://api.provider.example", "/data")
+    assert time.monotonic() - started < 0.10
+
+
+def test_total_connection_budget_is_shared_across_all_resolved_ips():
+    attempts = []
+    class TimeoutSocket(FakeSocket):
+        pass
+
+    def slow_connector(address, timeout):
+        attempts.append((address, timeout))
+        time.sleep(timeout)
+        raise socket.timeout("connect budget exhausted")
+
+    transport = SafeProviderTransport(
+        allowed_hosts={"api.provider.example"},
+        connect_timeout=0.03,
+        _test_resolver=dns_for("8.8.8.8", "1.1.1.1", "9.9.9.9"),
+        _test_connector=slow_connector,
+    )
+    started = time.monotonic()
+    with pytest.raises(ProviderTransportError, match="conexão HTTPS segura"):
+        transport.get_json("https://api.provider.example", "/data")
+    elapsed = time.monotonic() - started
+    assert len(attempts) == 1
+    assert elapsed < 0.10
+
+
+def test_production_constructor_does_not_accept_public_connector_or_resolver_hooks():
+    import inspect
+    parameters = inspect.signature(SafeProviderTransport).parameters
+    assert "resolver" not in parameters
+    assert "connector" not in parameters
+    assert "readiness_waiter" not in parameters
