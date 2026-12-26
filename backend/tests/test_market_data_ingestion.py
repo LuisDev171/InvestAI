@@ -16,7 +16,7 @@ from app.api.dependencies.provider_resilience import get_provider_resilience
 from app.database.base import Base
 from app.database.session import get_db
 from app.main import app
-from app.integrations.market_data.base import ProviderObservation
+from app.integrations.market_data.base import ProviderError, ProviderObservation
 from app.integrations.market_data.mock import MockMarketDataProvider
 from app.modules.market_data.quality import assess_observations
 from app.security.provider_resilience import ProviderPermit, RedisProviderResilience
@@ -112,13 +112,13 @@ def test_mock_provider_is_deterministic():
 
 def test_mock_provider_rejects_invalid_range_and_symbol():
     provider = MockMarketDataProvider()
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderError):
         provider.fetch_observations(
             symbol=" ",
             start_date=date(2026, 1, 2),
             end_date=date(2026, 1, 1),
         )
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderError):
         provider.fetch_observations(
             symbol=" ",
             start_date=date(2026, 1, 1),
