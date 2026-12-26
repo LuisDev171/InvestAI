@@ -1,5 +1,7 @@
 """Provider contract, data-quality, and protected ingestion tests."""
 from datetime import date, timedelta
+import os
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from redis import Redis
 
 from app.api.dependencies.provider_resilience import get_provider_resilience
 from app.database.base import Base
@@ -16,7 +19,7 @@ from app.main import app
 from app.integrations.market_data.base import ProviderObservation
 from app.integrations.market_data.mock import MockMarketDataProvider
 from app.modules.market_data.quality import assess_observations
-from app.security.provider_resilience import ProviderPermit
+from app.security.provider_resilience import ProviderPermit, RedisProviderResilience
 
 
 class FakeProviderResilience:
@@ -291,3 +294,42 @@ def test_mock_ingestion_returns_503_if_redis_guard_is_unavailable(client):
         assert response.status_code == 503
     finally:
         app.dependency_overrides[get_provider_resilience] = lambda: FakeProviderResilience()
+
+
+
+def test_real_redis_rate_limit_is_enforced_by_ingestion_endpoint(client):
+    redis_url = os.getenv("REDIS_URL")
+    if not redis_url:
+        pytest.skip("REDIS_URL não configurada.")
+    redis_client = Redis.from_url(
+        redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
+    namespace = f"investai:test:{uuid.uuid4().hex}"
+    guard = RedisProviderResilience(
+        redis_client,
+        namespace=namespace,
+        rate_capacity=1,
+        rate_refill_per_second=0.001,
+    )
+    http, _ = client
+    app.dependency_overrides[get_provider_resilience] = lambda: guard
+    try:
+        asset_id, source_id = create_inputs(http)
+        previous_day = previous_business_day(date.today())
+        payload = {
+            "asset_id": asset_id,
+            "data_source_id": source_id,
+            "symbol": "DEMO1",
+            "start_date": previous_day.isoformat(),
+            "end_date": previous_day.isoformat(),
+        }
+        first = http.post("/api/v1/market-data/ingestions/mock", json=payload)
+        second = http.post("/api/v1/market-data/ingestions/mock", json=payload)
+        assert first.status_code == 200, first.text
+        assert second.status_code == 429, second.text
+        assert second.headers["retry-after"] == "1"
+    finally:
+        app.dependency_overrides.pop(get_provider_resilience, None)
+        for key in redis_client.scan_iter(match=f"{namespace}:*"):
+            redis_client.delete(key)
+        redis_client.close()
