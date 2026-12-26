@@ -1,7 +1,10 @@
 import json
 import logging
+import os
 
 from fastapi.testclient import TestClient
+from redis import Redis
+import pytest
 
 from app.main import app
 from app.security.provider_resilience import RedisProviderResilience
@@ -150,3 +153,26 @@ def test_openapi_schema_is_available() -> None:
     assert "/api/v1/assets" in schema["paths"]
     assert "/api/v1/assets/{asset_id}" in schema["paths"]
     assert {"get", "post"}.issubset(schema["paths"]["/api/v1/assets"].keys())
+
+
+
+def test_readiness_with_real_postgresql_and_redis() -> None:
+    redis_url = os.getenv("REDIS_URL")
+    if not redis_url:
+        pytest.skip("REDIS_URL não configurada.")
+    redis_client = Redis.from_url(
+        redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
+    try:
+        assert redis_client.ping() is True
+        app.state.redis_client = redis_client
+        response = client.get("/ready")
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "status": "ready",
+            "dependencies": "redis,postgresql",
+        }
+    finally:
+        if hasattr(app.state, "redis_client"):
+            delattr(app.state, "redis_client")
+        redis_client.close()
