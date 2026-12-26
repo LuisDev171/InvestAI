@@ -83,11 +83,11 @@ def make_transport(response, *, addresses=("8.8.8.8",), max_bytes=1024):
 
     transport = SafeProviderTransport(
         allowed_hosts={"api.provider.example"},
-        _test__test_resolver=dns_for(*addresses),
-        _test__test_connector=connector,
-        _test__test_tls_context=context,
+        _test_resolver=dns_for(*addresses),
+        _test_connector=connector,
+        _test_tls_context=context,
         max_response_bytes=max_bytes,
-        _test__test_readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
+        _test_readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
     )
     return transport, fake_socket, targets, context
 
@@ -249,7 +249,7 @@ def test_rejects_insecure_custom_tls_context():
     with pytest.raises(ValueError, match="contexto TLS"):
         SafeProviderTransport(
             allowed_hosts={"api.provider.example"},
-            tls_context=ssl._create_unverified_context(),
+            _test_tls_context=ssl._create_unverified_context(),
         )
 
 
@@ -266,10 +266,10 @@ def test_enforces_one_absolute_response_read_deadline():
     fake_socket = FakeSocket(http_response("{}"))
     transport = SafeProviderTransport(
         allowed_hosts={"api.provider.example"},
-        resolver=dns_for("8.8.8.8"),
-        connector=lambda address, timeout: fake_socket,
-        tls_context=FakeTLSContext(),
-        readiness_waiter=lambda readable, writable, exceptional, timeout: ([], [], []),
+        _test_resolver=dns_for("8.8.8.8"),
+        _test_connector=lambda address, timeout: fake_socket,
+        _test_tls_context=FakeTLSContext(),
+        _test_readiness_waiter=lambda readable, writable, exceptional, timeout: ([], [], []),
         read_timeout=0.01,
     )
     with pytest.raises(ProviderTransportError, match="Tempo total de leitura"):
@@ -348,9 +348,9 @@ def test_real_tls_handshake_with_controlled_local_https_server():
 
         transport = SafeProviderTransport(
             allowed_hosts={"api.provider.example"},
-            resolver=dns_for("8.8.8.8"),
-            connector=pinned_test_connector,
-            tls_context=client_context,
+            _test_resolver=dns_for("8.8.8.8"),
+            _test_connector=pinned_test_connector,
+            _test_tls_context=client_context,
         )
         result = transport.get_json(
             "https://api.provider.example",
@@ -381,9 +381,9 @@ def test_real_tls_handshake_rejects_hostname_mismatch():
 
         transport = SafeProviderTransport(
             allowed_hosts={"wrong.provider.example"},
-            resolver=dns_for("8.8.8.8"),
-            connector=pinned_test_connector,
-            tls_context=client_context,
+            _test_resolver=dns_for("8.8.8.8"),
+            _test_connector=pinned_test_connector,
+            _test_tls_context=client_context,
         )
         with pytest.raises(ProviderTransportError, match="conexão HTTPS segura"):
             transport.get_json("https://wrong.provider.example", "/health")
