@@ -177,7 +177,7 @@ class SafeProviderTransport:
             "Connection: close",
             "User-Agent: InvestAI-SafeTransport/1.0",
         ]
-        request_bytes = ("\\r\\n".join(lines) + "\\r\\n\\r\\n").encode("ascii")
+        request_bytes = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
         if len(request_bytes) > 16_384:
             raise ProviderTransportError("Cabeçalhos da requisição excedem o limite de 16 KiB.")
         sock.sendall(request_bytes)
