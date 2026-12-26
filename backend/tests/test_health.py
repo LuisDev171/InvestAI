@@ -30,7 +30,7 @@ def test_readiness_checks_redis_ping() -> None:
     app.state.redis_client = HealthyRedis()
     response = client.get("/ready")
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "dependency": "redis"}
+    assert response.json() == {"status": "ready", "dependencies": "redis,postgresql"}
     delattr(app.state, "redis_client")
 
 
@@ -41,6 +41,22 @@ def test_readiness_fails_when_redis_is_unavailable() -> None:
     app.state.redis_client = BrokenRedis()
     response = client.get("/ready")
     assert response.status_code == 503
+    delattr(app.state, "redis_client")
+
+
+def test_readiness_fails_when_postgresql_is_unavailable(monkeypatch) -> None:
+    class HealthyRedis:
+        def ping(self):
+            return True
+
+    def broken_connect():
+        raise OSError("postgresql unavailable")
+
+    app.state.redis_client = HealthyRedis()
+    monkeypatch.setattr("app.api.routes.health.engine.connect", broken_connect)
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json() == {"status": "not_ready", "dependency": "postgresql"}
     delattr(app.state, "redis_client")
 
 
