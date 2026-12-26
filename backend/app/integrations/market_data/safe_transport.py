@@ -161,7 +161,8 @@ class SafeProviderTransport:
         Timed-out resolver threads are daemonized and retain their semaphore slot
         until they exit, so a stuck system resolver cannot create unbounded threads.
         """
-        if not _DNS_WORKERS.acquire(timeout=self.resolver_timeout):
+        dns_deadline = time.monotonic() + self.resolver_timeout
+        if not _DNS_WORKERS.acquire(timeout=max(0.0, dns_deadline - time.monotonic())):
             raise ProviderTransportError("Limite global de consultas DNS concorrentes atingido.")
         result_queue: queue.Queue = queue.Queue(maxsize=1)
 
@@ -177,7 +178,10 @@ class SafeProviderTransport:
 
         threading.Thread(target=resolve, name="investai-provider-dns", daemon=True).start()
         try:
-            succeeded, result = result_queue.get(timeout=self.resolver_timeout)
+            remaining = dns_deadline - time.monotonic()
+            if remaining <= 0:
+                raise queue.Empty
+            succeeded, result = result_queue.get(timeout=remaining)
         except queue.Empty as exc:
             raise ProviderTransportError("Prazo máximo de resolução DNS excedido.") from exc
         if not succeeded:
@@ -202,14 +206,16 @@ class SafeProviderTransport:
     @staticmethod
     def _validate_headers(headers: Mapping[str, str]) -> dict[str, str]:
         result: dict[str, str] = {}
-        reserved = {"host", "connection", "content-length", "transfer-encoding", "accept-encoding"}
+        reserved = {"host", "connection", "content-length", "transfer-encoding", "accept-encoding", "authorization", "proxy-authorization", "cookie", "set-cookie"}
         for name, value in headers.items():
             if not isinstance(name, str) or not isinstance(value, str):
                 raise ProviderTransportError("Cabeçalhos devem conter nomes e valores textuais.")
             if not name or any(ch in name for ch in "\r\n:") or any(ord(ch) < 33 or ord(ch) > 126 for ch in name):
                 raise ProviderTransportError("Nome de cabeçalho inválido.")
             if name.lower() in reserved:
-                raise ProviderTransportError("Cabeçalho reservado não pode ser sobrescrito.")
+                raise ProviderTransportError("Cabeçalho reservado ou de credencial não pode ser enviado sem integração com gestor de segredos.")
+            if name.lower() in {key.lower() for key in result}:
+                raise ProviderTransportError("Cabeçalhos duplicados sem distinção de maiúsculas/minúsculas não são permitidos.")
             if any(ord(char) < 32 or ord(char) > 126 for char in value):
                 raise ProviderTransportError("Valor de cabeçalho deve conter somente caracteres ASCII visíveis.")
             result[name] = value
