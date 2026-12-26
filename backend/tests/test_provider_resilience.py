@@ -75,3 +75,10 @@ def test_concurrent_requests_never_exceed_shared_bucket(redis_client):
         futures=[pool.submit(attempt,i) for i in range(40)]
         for future in futures: future.result()
     assert sum(results)==7
+
+def test_corrupted_circuit_state_fails_closed(redis_client):
+    guard=RedisProviderResilience(redis_client)
+    _,circuit_key,_=guard._keys("provider-corrupt")
+    redis_client.hset(circuit_key,"state","unknown")
+    with pytest.raises(ProviderResilienceUnavailable):
+        guard.acquire("provider-corrupt")
