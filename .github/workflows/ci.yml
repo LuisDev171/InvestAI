@@ -34,6 +34,7 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
+      TEST_POSTGRES_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       REDIS_URL: redis://localhost:6379/15
     defaults:
       run:
