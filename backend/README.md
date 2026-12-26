@@ -57,3 +57,8 @@ A API de catálogo está disponível sob o prefixo `/api/v1`:
 Filtros da listagem: `ticker`, `asset_class`, `market`, `q` (busca por ticker ou nome), `limit` (1–100), `offset` e `include_inactive` (padrão `false`). O catálogo normaliza códigos para maiúsculas, rejeita fontes de dados inexistentes/inativas e responde com HTTP 409 quando ticker e mercado já estão cadastrados.
 
 A documentação OpenAPI pode ser consultada em `/docs` com a API em execução.
+
+
+## Estado de segurança
+
+O catálogo atual é uma etapa de desenvolvimento. Antes de expor a API em uma rede pública, implemente autenticação, autorização por função/usuário, controles de abuso, configuração CORS restritiva e gestão de segredos. Não use o servidor de desenvolvimento como implantação de produção.
