@@ -19,17 +19,20 @@ O módulo `app.integrations.market_data.safe_transport.SafeProviderTransport` im
 Controles implementados:
 - Sem redirecionamentos (qualquer 3xx é rejeitado).
 - Sem proxy ambiental, cookies, compressão ou transferência chunked.
-- Timeout separado de conexão e handshake, com prazo absoluto para a resposta HTTP completa (mitiga slowloris por envio fragmentado).
+- Prazo máximo de DNS (2 s), com no máximo quatro consultas bloqueadas simultâneas no processo; consultas que excedem o prazo não criam threads ilimitadas.
+- Orçamento global de conexão TCP + handshake TLS compartilhado por todos os IPs resolvidos (3 s por padrão), sem reiniciar o prazo a cada endereço.
+- Prazo absoluto para a resposta HTTP completa (mitiga slowloris por envio fragmentado).
 - Limite de bytes e de tamanho total dos cabeçalhos.
 - Content-Length único e obrigatório; corpo truncado é rejeitado.
 - Content-Type JSON obrigatório, UTF-8 e parsing JSON.
 - JSON estrito: rejeita constantes não padronizadas (NaN/Infinity) e chaves duplicadas.
 - Validação opcional do payload com modelo Pydantic.
 - Caminho relativo à origem e cabeçalhos protegidos contra CRLF/injeção.
-- Tentativa de até 16 IPs globais já validados, sem nova resolução DNS durante a conexão.
+- Tentativa de até 16 IPs globais já validados, sem nova resolução DNS durante a conexão; o orçamento de conexão é compartilhado entre as tentativas.
+- DNS e conexão reais usam os resolvedores/conectores do sistema; os pontos de substituição usados pelos testes são privados e não fazem parte da API pública do construtor.
 - Testes de integração TLS com servidor HTTPS local controlado, certificado de teste efêmero e verificação de hostname; não há egress público nesses testes.
 
-Limitações deliberadas: apenas GET; apenas respostas JSON com Content-Length; respostas chunked/comprimidas são recusadas; não há retry automático de requisições HTTP, cache, rate limiting, circuit breaker ou integração de credenciais/segredos nesta etapa. Cabeçalhos de autenticação futuros deverão vir de um gestor de segredos e nunca de URLs ou logs. A implantação também exigirá política de egress/firewall e revisão de compatibilidade/termos do provedor.
+Limitações deliberadas: apenas GET; apenas respostas JSON com Content-Length; respostas chunked/comprimidas são recusadas; não há retry automático, cache, rate limiting, circuit breaker nem leitura de credenciais. O transporte ainda não aceita credenciais gerenciadas: cabeçalhos sensíveis não devem ser passados até existir integração com um gestor de segredos. A implantação exige política de egress/firewall externa ao processo, controles de autenticação/autorização na API, observabilidade e revisão de compatibilidade/termos do provedor. Esses controles dependem do ambiente de implantação e permanecem bloqueadores para produção.
 
 **A camada de transporte não está conectada ao fluxo de ingestão.** Nenhum adaptador financeiro real foi adicionado; a ingestão segue restrita a MOCK até uma etapa explícita posterior, com testes e revisão.
 
