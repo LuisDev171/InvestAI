@@ -465,7 +465,7 @@ def test_rejects_duplicate_request_headers_case_insensitively():
 
 @pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan"), True])
 def test_rejects_non_finite_or_invalid_timeouts(timeout):
-    with pytest.raises(ValueError, match="finitos e positivos"):
+    with pytest.raises(ValueError, match="números finitos"):
         SafeProviderTransport(
             allowed_hosts={"api.provider.example"},
             connect_timeout=timeout,
