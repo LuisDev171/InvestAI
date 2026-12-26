@@ -41,3 +41,19 @@ pytest -q
 ```
 
 A rota `GET /health` verifica a disponibilidade básica da API. A conexão com o banco é inicializada pela camada `app.database` e deve ser injetada nas rotas via `get_db`.
+
+### Catálogo de ativos
+
+A API de catálogo está disponível sob o prefixo `/api/v1`:
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| GET | `/api/v1/assets` | Lista ativos ativos, com filtros e paginação. |
+| GET | `/api/v1/assets/{asset_id}` | Consulta um ativo ativo pelo identificador. |
+| POST | `/api/v1/assets` | Cadastra um ativo. |
+| PUT | `/api/v1/assets/{asset_id}` | Atualiza os campos informados do ativo. |
+| DELETE | `/api/v1/assets/{asset_id}` | Desativa o ativo sem apagar o histórico. |
+
+Filtros da listagem: `ticker`, `asset_class`, `market`, `q` (busca por ticker ou nome), `limit` (1–100), `offset` e `include_inactive` (padrão `false`). O catálogo normaliza códigos para maiúsculas, rejeita fontes de dados inexistentes/inativas e responde com HTTP 409 quando ticker e mercado já estão cadastrados.
+
+A documentação OpenAPI pode ser consultada em `/docs` com a API em execução.
