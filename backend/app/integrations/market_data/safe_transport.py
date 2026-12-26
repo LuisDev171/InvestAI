@@ -213,12 +213,16 @@ class SafeProviderTransport:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ProviderTransportError("Tempo total de leitura da resposta excedido.")
+        pending = getattr(sock, "pending", None)
+        if callable(pending) and pending() > 0:
+            return sock.recv(max_bytes)
         try:
             readable, _, _ = self.readiness_waiter([sock], [], [], remaining)
         except OSError as exc:
             raise ProviderTransportError("Falha ao aguardar dados HTTPS.") from exc
-        if not readable:
+        if not readable or time.monotonic() >= deadline:
             raise ProviderTransportError("Tempo total de leitura da resposta excedido.")
+        return sock.recv(max_bytes)
         return sock.recv(max_bytes)
 
     def _parse_response_headers(self, header_block: bytes) -> int:
@@ -244,7 +248,7 @@ class SafeProviderTransport:
                 decoded_name = name.decode("ascii", "strict")
             except UnicodeDecodeError as exc:
                 raise ProviderTransportError("Nome de cabeçalho HTTP não ASCII.") from exc
-            if not re.fullmatch(r"[!#$%&\`+.^_|~0-9A-Za-z-]+", decoded_name):
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", decoded_name):
                 raise ProviderTransportError("Nome de cabeçalho HTTP inválido.")
             if any(byte < 32 and byte != 9 or byte == 127 for byte in value):
                 raise ProviderTransportError("Valor de cabeçalho HTTP contém caracteres de controle.")
