@@ -2,7 +2,9 @@
 from datetime import timedelta
 from typing import Annotated
 from uuid import uuid4
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,27 +14,30 @@ from app.models.auth_session import AuthSession
 from app.models.user import User
 from app.modules.auth.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenPair, UserRead
 from app.security.passwords import hash_password, verify_password, password_needs_rehash
-from app.security.tokens import create_access_token, new_refresh_token, token_digest, utcnow, REFRESH_DAYS
+from app.security.tokens import create_access_token, decode_access_token, new_refresh_token, token_digest, utcnow, REFRESH_DAYS
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+_bearer = HTTPBearer(auto_error=False)
 
-def _issue(db: Session, user: User, session_id: str | None = None) -> TokenPair:
+def _issue(db: Session, user: User, session_id: str | None = None,
+           expected_refresh_hash: str | None = None) -> TokenPair:
     now = utcnow()
     refresh = new_refresh_token()
     if session_id is None:
         session_id = str(uuid4())
-        session = AuthSession(id=session_id, user_id=user.id, refresh_token_hash=token_digest(refresh),
-                              expires_at=now + timedelta(days=REFRESH_DAYS))
-        db.add(session)
+        db.add(AuthSession(id=session_id, user_id=user.id, refresh_token_hash=token_digest(refresh),
+                           expires_at=now + timedelta(days=REFRESH_DAYS)))
     else:
         result = db.execute(update(AuthSession).where(
-            AuthSession.id == session_id, AuthSession.revoked_at.is_(None)
-        ).values(refresh_token_hash=token_digest(refresh), last_used_at=now))
+            AuthSession.id == session_id,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.refresh_token_hash == expected_refresh_hash,
+            AuthSession.expires_at > now
+        ).values(refresh_token_hash=token_digest(refresh),
+                 expires_at=now + timedelta(days=REFRESH_DAYS), last_used_at=now))
         if result.rowcount != 1:
             db.rollback()
-            raise HTTPException(status_code=401, detail="Sessão inválida ou já renovada.")
-        session = db.get(AuthSession, session_id)
-        session.expires_at = now + timedelta(days=REFRESH_DAYS)
+            raise HTTPException(status_code=401, detail="Token de renovação inválido ou já utilizado.")
     db.commit()
     return TokenPair(access_token=create_access_token(user.id, session_id, user.role),
                      refresh_token=refresh, user=user)
@@ -45,8 +50,7 @@ def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
     db.add(user)
     try:
         db.flush()
-        result = _issue(db, user)
-        return result
+        return _issue(db, user)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Não foi possível criar a conta com esses dados.") from exc
@@ -65,9 +69,9 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]):
 @router.post("/refresh", response_model=TokenPair)
 def refresh(payload: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
     now = utcnow()
+    old_hash = token_digest(payload.refresh_token)
     session = db.scalar(select(AuthSession).where(
-        AuthSession.refresh_token_hash == token_digest(payload.refresh_token),
-        AuthSession.revoked_at.is_(None)))
+        AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
     if session is None:
         raise HTTPException(status_code=401, detail="Token de renovação inválido ou já utilizado.")
     expiry = session.expires_at
@@ -82,16 +86,23 @@ def refresh(payload: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
         session.revoked_at = now
         db.commit()
         raise HTTPException(status_code=401, detail="Sessão inválida.")
-    # Conditional UPDATE inside _issue makes simultaneous refresh attempts single-use.
-    return _issue(db, user, session.id)
+    return _issue(db, user, session.id, old_hash)
 
-@router.post("/logout", status_code=204)
-def logout(user: Annotated[User, Depends(get_current_user)],
-           credentials: Annotated[str, Depends(lambda: "")],
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
            db: Annotated[Session, Depends(get_db)]):
-    # The access-token dependency already validates the session; revoke it by sid.
-    from fastapi import Request
-    raise HTTPException(status_code=501, detail="Use /auth/logout-session com o token de sessão.")
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Autenticação necessária.")
+    try:
+        claims = decode_access_token(credentials.credentials)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Autenticação inválida.")
+    session = db.get(AuthSession, claims.get("sid"))
+    if session is None or str(session.user_id) != claims.get("sub") or session.revoked_at is not None:
+        raise HTTPException(status_code=401, detail="Sessão inválida.")
+    session.revoked_at = utcnow()
+    db.commit()
+    return None
 
 @router.get("/me", response_model=UserRead)
 def me(user: Annotated[User, Depends(get_current_user)]):
