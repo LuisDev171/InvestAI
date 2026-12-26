@@ -120,6 +120,12 @@ class MarketDataIngestionService:
                 detail="Nesta etapa, a ingestão automática está habilitada somente para fontes MOCK.",
             )
 
+        if not symbol.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="O símbolo do ativo não pode ficar vazio.",
+            )
+
         observations = self._fetch_with_resilience(
             symbol=symbol, start_date=start_date, end_date=end_date
         )
