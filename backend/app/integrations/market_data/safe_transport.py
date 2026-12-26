@@ -6,7 +6,6 @@ certificate validation and SNI continue to use the allowlisted hostname.
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import socket
 import ssl
@@ -57,6 +56,13 @@ class SafeProviderTransport:
         self.resolver = resolver
         self.connector = connector
         self.tls_context = tls_context or ssl.create_default_context()
+        if isinstance(self.tls_context, ssl.SSLContext):
+            if (
+                self.tls_context.verify_mode != ssl.CERT_REQUIRED
+                or not self.tls_context.check_hostname
+                or self.tls_context.minimum_version < ssl.TLSVersion.TLSv1_2
+            ):
+                raise ValueError("O contexto TLS deve validar hostname/certificado e exigir TLS 1.2 ou superior.")
 
     @staticmethod
     def _validate_request_path(path: str) -> str:
@@ -96,8 +102,9 @@ class SafeProviderTransport:
             try:
                 # Connect to the literal validated IP: no DNS lookup occurs here.
                 raw_socket = self.connector((address, endpoint.port), timeout=self.connect_timeout)
-                raw_socket.settimeout(self.read_timeout)
+                raw_socket.settimeout(self.connect_timeout)
                 tls_socket = self.tls_context.wrap_socket(raw_socket, server_hostname=endpoint.hostname)
+                tls_socket.settimeout(self.read_timeout)
                 self._send_request(tls_socket, endpoint.hostname, request_target, safe_headers)
                 payload = self._read_json_response(tls_socket)
                 decoded = json.loads(payload)
