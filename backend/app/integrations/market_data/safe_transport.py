@@ -171,7 +171,7 @@ class SafeProviderTransport:
                 result_queue.put((True, validate_provider_endpoint(
                     base_url, allowed_hosts=self.allowed_hosts, resolver=self._resolver
                 )))
-            except BaseException as exc:
+            except Exception as exc:
                 result_queue.put((False, exc))
             finally:
                 _DNS_WORKERS.release()
@@ -182,6 +182,8 @@ class SafeProviderTransport:
             if remaining <= 0:
                 raise queue.Empty
             succeeded, result = result_queue.get(timeout=remaining)
+            if time.monotonic() > dns_deadline:
+                raise queue.Empty
         except queue.Empty as exc:
             raise ProviderTransportError("Prazo máximo de resolução DNS excedido.") from exc
         if not succeeded:
