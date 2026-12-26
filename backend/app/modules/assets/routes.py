@@ -45,7 +45,7 @@ def create_asset(payload: AssetCreate, db: Annotated[Session, Depends(get_db)]) 
     return AssetService(db).create_asset(payload)
 
 
-@router.put("/{asset_id}", response_model=AssetRead, summary="Atualizar um ativo")
+@router.patch("/{asset_id}", response_model=AssetRead, summary="Atualizar parcialmente um ativo")
 def update_asset(
     asset_id: int,
     payload: AssetUpdate,
