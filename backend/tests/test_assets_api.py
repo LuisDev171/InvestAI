@@ -3,12 +3,14 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database.base import Base
 from app.database.session import get_db
 from app.main import app
+from app.modules.assets.service import AssetService
 
 
 @pytest.fixture()
@@ -106,7 +108,7 @@ def test_update_and_soft_delete_asset(client: TestClient) -> None:
     created = client.post("/api/v1/assets", json=sample_asset())
     asset_id = created.json()["id"]
 
-    updated = client.put(f"/api/v1/assets/{asset_id}", json={"name": "Petrobras atualizada"})
+    updated = client.patch(f"/api/v1/assets/{asset_id}", json={"name": "Petrobras atualizada"})
     assert updated.status_code == 200
     assert updated.json()["name"] == "Petrobras atualizada"
 
@@ -139,8 +141,8 @@ def test_update_requires_a_non_empty_payload(client: TestClient) -> None:
     created = client.post("/api/v1/assets", json=sample_asset())
     asset_id = created.json()["id"]
 
-    empty_update = client.put(f"/api/v1/assets/{asset_id}", json={})
-    null_name = client.put(f"/api/v1/assets/{asset_id}", json={"name": None})
+    empty_update = client.patch(f"/api/v1/assets/{asset_id}", json={})
+    null_name = client.patch(f"/api/v1/assets/{asset_id}", json={"name": None})
 
     assert empty_update.status_code == 422
     assert null_name.status_code == 422
@@ -150,3 +152,8 @@ def test_invalid_data_source_returns_validation_error(client: TestClient) -> Non
     response = client.post("/api/v1/assets", json=sample_asset(source_id=99999))
 
     assert response.status_code == 422
+
+
+def test_non_duplicate_integrity_error_is_not_mislabeled_as_conflict() -> None:
+    error = IntegrityError("insert", {}, Exception("foreign key constraint failed"))
+    assert AssetService._is_duplicate_asset_error(error) is False
