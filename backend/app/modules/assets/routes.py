@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.database.session import get_db
+from app.database.session import get_db\nfrom app.api.dependencies.auth import require_roles
 from app.modules.assets.schemas import AssetCreate, AssetListResponse, AssetRead, AssetUpdate
 from app.modules.assets.service import AssetService
 
@@ -41,7 +41,7 @@ def get_asset(asset_id: int, db: Annotated[Session, Depends(get_db)]) -> AssetRe
 
 
 @router.post("", response_model=AssetRead, status_code=status.HTTP_201_CREATED, summary="Cadastrar um ativo")
-def create_asset(payload: AssetCreate, db: Annotated[Session, Depends(get_db)]) -> AssetRead:
+def create_asset(payload: AssetCreate, db: Annotated[Session, Depends(get_db)], _admin: Annotated[object, Depends(require_roles("ADMIN"))]) -> AssetRead:
     return AssetService(db).create_asset(payload)
 
 
@@ -55,5 +55,5 @@ def update_asset(
 
 
 @router.delete("/{asset_id}", response_model=AssetRead, summary="Desativar um ativo")
-def deactivate_asset(asset_id: int, db: Annotated[Session, Depends(get_db)]) -> AssetRead:
+def deactivate_asset(asset_id: int, db: Annotated[Session, Depends(get_db)], _admin: Annotated[object, Depends(require_roles("ADMIN"))]) -> AssetRead:
     return AssetService(db).deactivate_asset(asset_id)
