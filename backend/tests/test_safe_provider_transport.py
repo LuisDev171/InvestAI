@@ -93,7 +93,7 @@ def make_transport(response, *, addresses=("8.8.8.8",), max_bytes=1024):
 
 def test_connects_to_validated_ip_and_keeps_hostname_for_tls_and_host_header():
     transport, sock, targets, context = make_transport(http_response('{"symbol":"ABC","price":12.5}'))
-    result = transport.get_json("https://api.provider.example/v1", "/quotes", response_model=QuotePayload)
+    result = transport.get_json("https://api.provider.example/v1", "/quotes", response_model=QuotePayload, headers={"X-Test": "included"})
     assert result.symbol == "ABC"
     assert targets == [(("8.8.8.8", 443), 3.0)]
     assert context.server_names == ["api.provider.example"]
