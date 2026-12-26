@@ -1,12 +1,12 @@
 """FastAPI application entry point."""
-
 from fastapi import FastAPI
 
 from app.api.routes.health import router as health_router
+from app.core.config import get_settings
+from app.core.lifespan import application_lifespan
 from app.modules.assets.routes import router as assets_router
 from app.modules.data_sources.routes import router as data_sources_router
 from app.modules.market_data.routes import router as market_data_router
-from app.core.config import get_settings
 
 settings = get_settings()
 
@@ -15,6 +15,7 @@ app = FastAPI(
     version="0.1.0",
     debug=settings.app_debug,
     description="API da plataforma InvestAI para análise e simulação financeira.",
+    lifespan=application_lifespan,
 )
 
 app.include_router(health_router)
