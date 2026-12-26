@@ -28,7 +28,7 @@ def client():
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
-def register(client, email="user@example.test"):
+def register(client, email="user@example.com"):
     return client.post("/api/v1/auth/register", json={
         "email": email, "display_name": "Test User", "password": "A-very-long-test-password-2026"
     })
@@ -45,7 +45,7 @@ def test_register_hashes_password_and_returns_access_and_refresh_tokens(client):
     from app.database.session import SessionLocal
     # The fixture DB is isolated; the persisted credential is verified via login.
     login = client.post("/api/v1/auth/login", json={
-        "email": "USER@example.test", "password": "A-very-long-test-password-2026"
+        "email": "USER@example.com", "password": "A-very-long-test-password-2026"
     })
     assert login.status_code == 200
     assert login.json()["access_token"] != body["access_token"]
@@ -54,17 +54,17 @@ def test_registration_rejects_duplicate_email_and_short_password(client):
     assert register(client).status_code == 201
     assert register(client).status_code == 409
     weak = client.post("/api/v1/auth/register", json={
-        "email": "weak@example.test", "display_name": "Weak User", "password": "short"
+        "email": "weak@example.com", "display_name": "Weak User", "password": "short"
     })
     assert weak.status_code == 422
 
 def test_login_uses_generic_error_for_unknown_user_and_wrong_password(client):
     assert client.post("/api/v1/auth/login", json={
-        "email": "nobody@example.test", "password": "incorrect"
+        "email": "nobody@example.com", "password": "incorrect"
     }).status_code == 401
     register(client)
     wrong = client.post("/api/v1/auth/login", json={
-        "email": "user@example.test", "password": "incorrect"
+        "email": "user@example.com", "password": "incorrect"
     })
     assert wrong.status_code == 401
     assert wrong.json()["detail"] == "E-mail ou senha inválidos."
