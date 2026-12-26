@@ -1,0 +1,31 @@
+# Observabilidade operacional
+
+## Sinais emitidos
+
+- Logs de acesso em JSON pelo logger `investai.access`.
+- Identificador de correlação gerado pelo servidor e devolvido em `X-Request-ID`.
+- Contador Prometheus `investai_http_requests_total`, segmentado por método, rota declarada e status HTTP.
+- Histograma `investai_http_request_duration_seconds`, segmentado por método e rota declarada.
+- `GET /metrics` publica o formato Prometheus e fica fora do OpenAPI público.
+
+## Privacidade e cardinalidade
+
+Os logs registram somente evento, request ID, método, template da rota, status e duração. Não registram URL completa, query string, cabeçalhos, cookies, corpo, tokens, credenciais ou mensagens de exceção. Rotas não reconhecidas usam o rótulo fixo `unmatched`, evitando cardinalidade baseada em caminhos arbitrários.
+
+O request ID é criado pelo servidor em cada requisição; valores enviados pelo cliente não são aceitos como identidade de correlação. Não adicionar labels com IDs de usuário, ativos, tokens, IPs ou valores livres.
+
+## Operação
+
+- Scrape do endpoint `/metrics` deve ser feito somente por rede interna ou por um proxy com controle de acesso.
+- Não exponha `/metrics` diretamente à internet. A rota não implementa autenticação por conta própria.
+- Configure o coletor para enviar os logs do processo para armazenamento central com retenção e acesso restritos.
+- Alertas iniciais sugeridos: aumento sustentado de respostas 5xx, p95 de latência, indisponibilidade de Redis/PostgreSQL e ausência de scrape.
+- Não há exporter PostgreSQL/Redis nem sistema de alertas provisionado neste marco; readiness Redis continua em `/ready`.
+
+## Limites deste marco
+
+As métricas são por processo e em memória; em múltiplas réplicas, o Prometheus deve fazer scrape de cada instância e agregar os resultados. Não há persistência local de métricas. O middleware não substitui tracing distribuído, auditoria de ações de negócio, monitoramento de infraestrutura, proteção de rede ou autenticação/autorização.
+
+## Verificação
+
+A CI testa geração de request ID, logs sem query/credenciais, labels de rota de baixa cardinalidade, endpoint Prometheus e ciclo de vida do cliente Redis.
