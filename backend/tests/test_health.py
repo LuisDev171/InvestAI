@@ -25,3 +25,6 @@ def test_openapi_schema_is_available() -> None:
     schema = response.json()
     assert schema["info"]["title"] == "InvestAI API"
     assert "/health" in schema["paths"]
+    assert "/api/v1/assets" in schema["paths"]
+    assert "/api/v1/assets/{asset_id}" in schema["paths"]
+    assert {"get", "post"}.issubset(schema["paths"]["/api/v1/assets"].keys())
