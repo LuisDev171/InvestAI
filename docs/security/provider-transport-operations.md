@@ -1,51 +1,51 @@
 # Operação segura de provedores externos
 
-> Estado: **bloqueado para produção e para integração financeira real**. Este documento define controles que o ambiente de implantação deverá aplicar; não afirma que firewall ou gestor de segredos já esteja provisionado.
+> Estado: **bloqueado para produção e para integração financeira real**. Os controles Redis foram adicionados ao código e aguardam validação integral na CI. Firewall e gestor de segredos dependem do ambiente de implantação.
 
-## Controles aplicados no código
+## Controles no código
 
 - HTTPS obrigatório, porta 443, allowlist exata e DNS exclusivamente global.
-- Resolução DNS com prazo absoluto de 2 segundos e limite global de quatro consultas bloqueadas simultâneas por processo. Uma consulta que excede o prazo fica em thread daemon; seu slot só é liberado quando a chamada de sistema termina, evitando crescimento ilimitado de threads.
-- Conexão TCP e handshake TLS compartilham um orçamento absoluto de 3 segundos entre todos os endereços DNS.
-- O socket conecta ao IP validado e mantém o hostname original para SNI e validação de certificado.
-- Respostas e cabeçalhos têm limites estritos; redirects, compressão, chunked, JSON ambíguo e UTF-8 inválido são recusados.
-- Cabeçalhos de credenciais Authorization, Proxy-Authorization, Cookie e Set-Cookie são recusados. Ainda não existe integração com gestor de segredos.
-- O transporte continua desconectado da ingestão. A única ingestão disponível é MOCK.
+- Resolução DNS com prazo absoluto e limite global de consultas bloqueadas simultâneas.
+- Conexão TCP e handshake TLS compartilham um orçamento absoluto.
+- Conexão ao IP validado, preservando hostname para SNI e validação de certificado.
+- Limites estritos para respostas e cabeçalhos; redirects, compressão, chunked, JSON ambíguo e UTF-8 inválido são recusados.
+- Cabeçalhos de credenciais permanecem bloqueados até integração com gestor de segredos.
+- Rate limiter token-bucket e circuit breaker usam scripts Lua atômicos no Redis, compartilhados entre réplicas.
+- Falha do Redis bloqueia a chamada (fail-closed).
+- A proteção é uma biblioteca de infraestrutura: não há adaptador externo conectado à ingestão.
+
+## Rate limit e circuit breaker
+
+- Token bucket por identificador de provedor, usando o relógio do Redis e atualização atômica.
+- Circuit breaker com estados closed, open e half-open e apenas uma sonda concorrente no estado half-open.
+- Resultados tardios de requisições iniciadas antes da abertura não fecham o circuito.
+- O chamador futuro deve obter permissão antes de chamar o provedor e registrar sucesso/falha após a resposta.
+- Identificadores são transformados em hash para evitar manipulação da estrutura das chaves Redis.
 
 ## Controles obrigatórios antes de qualquer integração
 
 ### Egress de rede
-
 1. Executar o backend em rede privada, sem exposição direta à internet.
-2. Aplicar política de saída no firewall, security group ou egress gateway: negar por padrão; permitir DNS somente para resolvedores aprovados; permitir TCP 443 somente para destinos do provedor aprovado.
-3. Bloquear explicitamente loopback, RFC1918, link-local, multicast, IPv4/IPv6 de metadados e redes internas também na camada de rede. A checagem no processo não substitui firewall.
-4. Preferir egress gateway com política FQDN e validação de IP no momento da conexão para provedores com IPs rotativos. Não criar exceção ampla de saída para qualquer destino 443.
-5. Não habilitar proxies ambientais sem uma política equivalente que preserve validação de destino, TLS e logs.
+2. Aplicar política de saída no firewall/security group/egress gateway: negar por padrão; DNS apenas para resolvedores aprovados; TCP 443 apenas para destinos aprovados.
+3. Bloquear loopback, RFC1918, link-local, multicast, endereços de metadados e redes internas também na camada de rede.
+4. Preferir egress gateway com política FQDN e validação do IP no momento da conexão. Não liberar saída ampla para qualquer destino 443.
+5. Não habilitar proxies ambientais sem política equivalente de destino e TLS.
 
 ### Segredos
-
-1. Usar secret manager do ambiente, com identidade de workload e menor privilégio.
+1. Usar secret manager com identidade de workload e menor privilégio.
 2. Não colocar tokens em URL, código, .env.example, logs, exceções ou artefatos CI.
-3. Redigir cabeçalhos e valores sensíveis em logs/traces; rotacionar credenciais e preferir tokens de curta duração.
-4. Não remover o bloqueio atual de cabeçalhos de credenciais até existir um adaptador que obtenha segredos diretamente do secret manager.
+3. Redigir valores sensíveis em logs/traces e rotacionar credenciais.
+4. Não remover o bloqueio atual de cabeçalhos de credenciais até obter segredos diretamente do secret manager.
 
-### Limites, resiliência e observabilidade
-
-1. Rate limit e circuit breaker devem ser compartilhados entre réplicas (Redis ou gateway), por provedor e credencial; controles apenas em memória não são suficientes em implantação horizontal.
-2. Definir limites de concorrência, taxa, timeout total, orçamento diário e política de backoff com jitter. Não repetir automaticamente POSTs ou ingestões não idempotentes.
-3. Cache deve carregar fonte, timestamp, moeda, unidade, frequência e status de qualidade; não servir dado antigo como atual.
-4. Emitir métricas de latência DNS/TCP/TLS/HTTP, falhas por classe, respostas rejeitadas, circuit breaker e idade dos dados. Nunca registrar payloads/segredos indiscriminadamente.
-5. Configurar alertas e retenção de logs sem dados pessoais ou credenciais desnecessárias.
-
-### API e operação
-
-- Implementar autenticação e autorização por recurso/tenant antes de expor endpoints.
-- Aplicar rate limit e quotas também nos endpoints públicos da API.
-- Executar SAST, análise de dependências Python (pip-audit), testes de carga e revisão externa antes da produção.
-- Confirmar regras de egress, secret manager, alertas, backups e procedimento de rotação no ambiente real.
+### Observabilidade e operação
+1. Medir latência DNS/TCP/TLS/HTTP, falhas, rejeições, estado do circuito, rate-limit e idade dos dados.
+2. Definir orçamento diário, concorrência e backoff com jitter no adaptador futuro; não repetir operações não idempotentes automaticamente.
+3. Cache deve preservar fonte, timestamp, moeda, unidade, frequência e qualidade.
+4. Configurar alertas e logs sem dados pessoais ou credenciais desnecessárias.
+5. Implementar autenticação/autorização por recurso/tenant e quotas nos endpoints públicos.
 
 ## Critérios de liberação
 
-A integração externa só poderá ser proposta depois de: (a) CI integral verde; (b) testes HTTPS controlados e negativos; (c) egress policy aplicada e verificada no ambiente; (d) secret manager integrado; (e) rate limit/circuit breaker compartilhados; (f) autenticação/autorização; (g) observabilidade e alertas; (h) revisão de segurança e compatibilidade contratual do provedor.
+A integração externa só poderá ser proposta depois de: CI integral verde; testes HTTPS controlados; egress aplicado e verificado; secret manager integrado; rate limit/circuit breaker compartilhados; autenticação/autorização; observabilidade/alertas; revisão de segurança e compatibilidade contratual do provedor.
 
 Até que todos os critérios sejam evidenciados, mantenha somente o provedor MOCK.
