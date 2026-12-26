@@ -7,6 +7,7 @@ certificate validation and SNI continue to use the allowlisted hostname.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import ssl
 from collections.abc import Callable, Collection, Mapping
@@ -186,7 +187,15 @@ class SafeProviderTransport:
             if line[:1] in (b" ", b"\t") or b":" not in line:
                 raise ProviderTransportError("Cabeçalho HTTP malformado.")
             name, value = line[:-2].split(b":", 1)
-            key = name.decode("ascii", "strict").strip().lower()
+            try:
+                decoded_name = name.decode("ascii", "strict")
+            except UnicodeDecodeError as exc:
+                raise ProviderTransportError("Nome de cabeçalho HTTP não ASCII.") from exc
+            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", decoded_name):
+                raise ProviderTransportError("Nome de cabeçalho HTTP inválido.")
+            if any(byte < 32 and byte != 9 or byte == 127 for byte in value):
+                raise ProviderTransportError("Valor de cabeçalho HTTP contém caracteres de controle.")
+            key = decoded_name.lower()
             response_headers.setdefault(key, []).append(value.decode("iso-8859-1").strip())
 
         if "transfer-encoding" in response_headers:
