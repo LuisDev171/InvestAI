@@ -487,3 +487,15 @@ def test_rejects_excessive_header_byte_limit():
             allowed_hosts={"api.provider.example"},
             max_header_bytes=65_537,
         )
+
+
+
+def test_rejects_unbounded_timeout_and_invalid_allowlist_inputs():
+    with pytest.raises(ValueError, match="no máximo 60"):
+        SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            connect_timeout=10**1000,
+        )
+    for allowlist in (set(), "", {"api.provider.example", ""}, {"api.provider.example", None}):
+        with pytest.raises(ValueError, match="allowlist"):
+            SafeProviderTransport(allowed_hosts=allowlist)
