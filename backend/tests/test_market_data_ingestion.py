@@ -158,8 +158,8 @@ def test_mock_ingestion_uses_provider_guard_and_is_idempotent(client):
     assert first.json()["received"] == 1
     assert first.json()["inserted"] == 1
     assert guard.events == [
-        ("acquire", "mock-market-data"),
-        ("success", "mock-market-data"),
+        ("acquire", "InvestAI deterministic mock"),
+        ("success", "InvestAI deterministic mock"),
     ]
 
     second = http.post("/api/v1/market-data/ingestions/mock", json=payload)
@@ -191,7 +191,7 @@ def test_mock_ingestion_fails_closed_when_circuit_is_open(client):
         },
     )
     assert response.status_code == 503
-    assert guard.events == [("acquire", "mock-market-data")]
+    assert guard.events == [("acquire", "InvestAI deterministic mock")]
 
 
 def test_mock_ingestion_is_rate_limited(client):
