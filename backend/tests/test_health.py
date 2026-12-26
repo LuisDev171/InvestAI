@@ -1,13 +1,19 @@
+import json
+import logging
+
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.security.provider_resilience import RedisProviderResilience
 
 client = TestClient(app)
+
 
 def test_health_endpoint_returns_ok() -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "investai-api"}
+
 
 def test_readiness_is_unavailable_without_redis_client() -> None:
     if hasattr(app.state, "redis_client"):
@@ -15,6 +21,7 @@ def test_readiness_is_unavailable_without_redis_client() -> None:
     response = client.get("/ready")
     assert response.status_code == 503
     assert response.json() == {"status": "not_ready", "dependency": "redis"}
+
 
 def test_readiness_checks_redis_ping() -> None:
     class HealthyRedis:
@@ -26,6 +33,7 @@ def test_readiness_checks_redis_ping() -> None:
     assert response.json() == {"status": "ready", "dependency": "redis"}
     delattr(app.state, "redis_client")
 
+
 def test_readiness_fails_when_redis_is_unavailable() -> None:
     class BrokenRedis:
         def ping(self):
@@ -35,9 +43,61 @@ def test_readiness_fails_when_redis_is_unavailable() -> None:
     assert response.status_code == 503
     delattr(app.state, "redis_client")
 
+
+def test_lifespan_initializes_and_closes_redis(monkeypatch) -> None:
+    class FakeRedis:
+        closed = False
+
+        def ping(self):
+            return True
+
+        def eval(self, *args, **kwargs):
+            return 1
+
+        def close(self):
+            self.closed = True
+
+    fake = FakeRedis()
+    monkeypatch.setattr("app.core.lifespan.Redis.from_url", lambda *args, **kwargs: fake)
+    with TestClient(app) as lifespan_client:
+        assert app.state.redis_client is fake
+        assert isinstance(app.state.provider_resilience, RedisProviderResilience)
+        assert lifespan_client.get("/ready").status_code == 200
+    assert fake.closed is True
+    assert not hasattr(app.state, "redis_client")
+    assert not hasattr(app.state, "provider_resilience")
+
+
+def test_http_request_has_server_generated_correlation_id_and_safe_log(caplog) -> None:
+    caplog.set_level(logging.INFO, logger="investai.access")
+    response = client.get(
+        "/health?access_token=should-not-be-logged",
+        headers={"authorization": "Bearer secret-value"},
+    )
+    request_id = response.headers["x-request-id"]
+    assert len(request_id) == 36
+    assert json.loads(caplog.records[-1].message)["request_id"] == request_id
+    assert "should-not-be-logged" not in caplog.text
+    assert "secret-value" not in caplog.text
+    record = json.loads(caplog.records[-1].message)
+    assert record["route"] == "/health"
+    assert record["status_code"] == 200
+    assert "duration_seconds" in record
+
+
+def test_metrics_endpoint_exposes_prometheus_metrics() -> None:
+    client.get("/health")
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert "text/plain" in response.headers["content-type"]
+    assert "investai_http_requests_total" in response.text
+    assert "investai_http_request_duration_seconds" in response.text
+
+
 def test_unknown_route_returns_not_found() -> None:
     response = client.get("/route-that-does-not-exist")
     assert response.status_code == 404
+
 
 def test_openapi_schema_is_available() -> None:
     response = client.get("/openapi.json")
