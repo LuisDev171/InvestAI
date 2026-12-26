@@ -188,6 +188,22 @@ def test_rejects_wrong_content_type_and_malformed_json():
         malformed.get_json("https://api.provider.example", "/data")
 
 
+def test_rejects_non_utf8_json_body():
+    invalid_utf8, *_ = make_transport(http_response(b"\\xff"))
+    with pytest.raises(ProviderTransportError, match="UTF-8"):
+        invalid_utf8.get_json("https://api.provider.example", "/data")
+
+
+def test_rejects_oversized_outbound_headers():
+    transport, *_ = make_transport(http_response("{}"))
+    with pytest.raises(ProviderTransportError, match="16 KiB"):
+        transport.get_json(
+            "https://api.provider.example",
+            "/data",
+            headers={"X-Large": "a" * 17_000},
+        )
+
+
 def test_rejects_nonstandard_json_constants_and_duplicate_keys():
     non_finite, *_ = make_transport(http_response('{"price": NaN}'))
     duplicate, *_ = make_transport(http_response('{"price": 10, "price": 20}'))
