@@ -8,6 +8,7 @@ from redis import Redis
 from app.core.config import get_settings
 from app.security.provider_resilience import RedisProviderResilience
 
+
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Create one Redis client per API process and expose fail-closed controls."""
@@ -24,4 +25,9 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        client.close()
+        try:
+            client.close()
+        finally:
+            for attribute in ("redis_client", "provider_resilience"):
+                if hasattr(app.state, attribute):
+                    delattr(app.state, attribute)
