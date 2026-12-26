@@ -121,6 +121,15 @@ def test_rejects_missing_or_duplicate_content_length():
             transport.get_json("https://api.provider.example", "/data")
 
 
+def test_rejects_malformed_response_header_names_and_control_values():
+    malformed_name = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length : 2\\r\\n\\r\\n{}"
+    control_value = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nX-Test: bad\\x01value\\r\\nContent-Length: 2\\r\\n\\r\\n{}"
+    for response in (malformed_name, control_value):
+        transport, *_ = make_transport(response)
+        with pytest.raises(ProviderTransportError):
+            transport.get_json("https://api.provider.example", "/data")
+
+
 def test_rejects_chunked_and_compressed_responses():
     chunked = http_response("{}", extra_headers="Transfer-Encoding: chunked\r\n")
     compressed = http_response("{}", extra_headers="Content-Encoding: gzip\r\n")
