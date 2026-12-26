@@ -138,8 +138,8 @@ class SafeProviderTransport:
                 raise ProviderTransportError("Nome de cabeçalho inválido.")
             if name.lower() in reserved:
                 raise ProviderTransportError("Cabeçalho reservado não pode ser sobrescrito.")
-            if "\r" in value or "\n" in value or "\x00" in value:
-                raise ProviderTransportError("Valor de cabeçalho contém caracteres inválidos.")
+            if any(ord(char) < 32 or ord(char) > 126 for char in value):
+                raise ProviderTransportError("Valor de cabeçalho deve conter somente caracteres ASCII visíveis.")
             result[name] = value
         return result
 
