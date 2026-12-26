@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.api.routes.health import router as health_router
 from app.modules.assets.routes import router as assets_router
 from app.modules.data_sources.routes import router as data_sources_router
+from app.modules.market_data.routes import router as market_data_router
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -19,3 +20,4 @@ app = FastAPI(
 app.include_router(health_router)
 app.include_router(assets_router, prefix=settings.api_v1_prefix)
 app.include_router(data_sources_router, prefix=settings.api_v1_prefix)
+app.include_router(market_data_router, prefix=settings.api_v1_prefix)
