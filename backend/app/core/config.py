@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_debug: bool = False
     api_v1_prefix: str = "/api/v1"
+    database_url: str = "postgresql+psycopg://investai:change-this-local-password@localhost:5432/investai"
 
     model_config = SettingsConfigDict(
         env_file=".env",
