@@ -48,7 +48,7 @@ def validate_provider_endpoint(
     try:
         parsed = urlsplit(url)
         hostname = parsed.hostname
-        port = parsed.port or 443
+        port = parsed.port if parsed.port is not None else 443
     except (TypeError, ValueError) as exc:
         raise ProviderEndpointError("URL do provedor inválida.") from exc
 
