@@ -1,9 +1,7 @@
 """Typed application settings loaded from environment variables."""
-
 from functools import lru_cache
-
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 class Settings(BaseSettings):
     app_name: str = "InvestAI API"
@@ -11,6 +9,7 @@ class Settings(BaseSettings):
     app_debug: bool = False
     api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+psycopg://investai:change-this-local-password@localhost:5432/investai"
+    redis_url: str = "redis://localhost:6379/0"
     allowed_provider_hosts: str = ""
 
     model_config = SettingsConfigDict(
@@ -20,12 +19,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    def provider_host_allowlist(self) -> frozenset[str]:
-        """Return exact comma-separated hostnames approved for future providers."""
-        return frozenset(host.strip() for host in self.allowed_provider_hosts.split(",") if host.strip())
+    @field_validator("redis_url")
+    @classmethod
+    def validate_redis_url(cls, value: str) -> str:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
+            raise ValueError("REDIS_URL deve usar redis:// ou rediss:// e informar um host.")
+        if parsed.query or parsed.fragment:
+            raise ValueError("REDIS_URL não pode conter query string ou fragmento.")
+        return value
 
+    def provider_host_allowlist(self) -> frozenset[str]:
+        return frozenset(host.strip() for host in self.allowed_provider_hosts.split(",") if host.strip())
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return cached application settings."""
     return Settings()
