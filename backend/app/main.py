@@ -1,6 +1,6 @@
 """FastAPI application entry point."""
 from fastapi import FastAPI
-
+from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
 from app.api.routes.metrics import router as metrics_router
 from app.core.config import get_settings
@@ -9,20 +9,14 @@ from app.core.observability import ObservabilityMiddleware
 from app.modules.assets.routes import router as assets_router
 from app.modules.data_sources.routes import router as data_sources_router
 from app.modules.market_data.routes import router as market_data_router
-
 settings = get_settings()
-
-app = FastAPI(
-    title=settings.app_name,
-    version="0.1.0",
-    debug=settings.app_debug,
-    description="API da plataforma InvestAI para análise e simulação financeira.",
-    lifespan=application_lifespan,
-)
+app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.app_debug,
+              description="API da plataforma InvestAI para análise e simulação financeira.",
+              lifespan=application_lifespan)
 app.add_middleware(ObservabilityMiddleware)
-
 app.include_router(health_router)
 app.include_router(metrics_router)
+app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(assets_router, prefix=settings.api_v1_prefix)
 app.include_router(data_sources_router, prefix=settings.api_v1_prefix)
 app.include_router(market_data_router, prefix=settings.api_v1_prefix)
