@@ -54,4 +54,14 @@ jobs:
         with:
           node-version: '22'
       - run: npm install
+      - name: Audit frontend dependencies
+        run: npm audit --json > npm-audit.json
+        continue-on-error: true
+      - name: Upload dependency audit report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-npm-audit
+          path: frontend/npm-audit.json
+          if-no-files-found: ignore
       - run: npm run build
