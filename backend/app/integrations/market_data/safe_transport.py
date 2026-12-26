@@ -58,13 +58,24 @@ class SafeProviderTransport:
         _test_readiness_waiter: Callable | None = None,
     ) -> None:
         timeouts = (connect_timeout, read_timeout, resolver_timeout)
-        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0 for value in timeouts):
-            raise ValueError("Todos os timeouts devem ser números finitos e positivos.")
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not math.isfinite(value))
+            or value <= 0
+            or value > 60
+            for value in timeouts
+        ):
+            raise ValueError("Todos os timeouts devem ser números finitos, positivos e de no máximo 60 segundos.")
         if (isinstance(max_response_bytes, bool) or not isinstance(max_response_bytes, int)
                 or isinstance(max_header_bytes, bool) or not isinstance(max_header_bytes, int)
                 or not 0 < max_response_bytes <= _MAX_RESPONSE_BYTES_HARD_CAP
                 or not 0 < max_header_bytes <= _MAX_HEADER_BYTES_HARD_CAP):
             raise ValueError("Limites de resposta devem ser inteiros positivos e respeitar os limites absolutos.")
+        if isinstance(allowed_hosts, (str, bytes)) or not allowed_hosts:
+            raise ValueError("A allowlist deve ser uma coleção não vazia de hostnames.")
+        if any(not isinstance(host, str) or not host.strip() for host in allowed_hosts):
+            raise ValueError("A allowlist contém hostname inválido.")
         self.allowed_hosts = frozenset(allowed_hosts)
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
