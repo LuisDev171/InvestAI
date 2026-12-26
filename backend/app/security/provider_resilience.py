@@ -32,6 +32,7 @@ _ACQUIRE = """
 local s=KEYS[1]; local p=KEYS[2]; local reset=tonumber(ARGV[1]); local lease=tonumber(ARGV[2]); local token=ARGV[3]
 local t=redis.call('TIME'); local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
 local state=redis.call('HGET',s,'state') or 'closed'
+if state~='closed' and state~='open' and state~='half_open' then return redis.error_reply('invalid circuit state') end
 if state=='open' then
  local opened=tonumber(redis.call('HGET',s,'opened_at') or '0'); local remain=reset-(now-opened)
  if remain>0 then return {0,'open',remain} end
@@ -47,6 +48,7 @@ _RECORD = """
 local s=KEYS[1]; local p=KEYS[2]; local outcome=ARGV[1]; local threshold=tonumber(ARGV[2]); local token=ARGV[3]
 local t=redis.call('TIME'); local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
 local state=redis.call('HGET',s,'state') or 'closed'
+if state~='closed' and state~='open' and state~='half_open' then return redis.error_reply('invalid circuit state') end
 if state=='open' then return state end
 if state=='half_open' then
  local current=redis.call('GET',p)
@@ -69,7 +71,7 @@ class RedisProviderResilience:
     def __init__(self, redis: RedisEvaluator, *, namespace: str="investai:provider",
                  rate_capacity: int=60, rate_refill_per_second: float=1.0,
                  circuit_failure_threshold: int=5, circuit_reset_seconds: float=30.0,
-                 half_open_lease_seconds: float=10.0):
+                 half_open_lease_seconds: float=30.0):
         if not isinstance(namespace,str) or not namespace or len(namespace)>64:
             raise ValueError("Namespace inválido.")
         if isinstance(rate_capacity,bool) or not isinstance(rate_capacity,int) or rate_capacity<1:
