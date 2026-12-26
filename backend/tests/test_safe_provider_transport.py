@@ -460,3 +460,30 @@ def test_rejects_duplicate_request_headers_case_insensitively():
             "/data",
             headers={"X-Trace": "one", "x-trace": "two"},
         )
+
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan"), True])
+def test_rejects_non_finite_or_invalid_timeouts(timeout):
+    with pytest.raises(ValueError, match="finitos e positivos"):
+        SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            connect_timeout=timeout,
+        )
+
+
+@pytest.mark.parametrize("limit", [0, -1, 10_000_001, True, 1.5])
+def test_rejects_invalid_or_excessive_response_byte_limits(limit):
+    with pytest.raises(ValueError, match="limites absolutos"):
+        SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            max_response_bytes=limit,
+        )
+
+
+def test_rejects_excessive_header_byte_limit():
+    with pytest.raises(ValueError, match="limites absolutos"):
+        SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            max_header_bytes=65_537,
+        )
