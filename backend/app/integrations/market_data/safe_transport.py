@@ -223,7 +223,6 @@ class SafeProviderTransport:
         if not readable or time.monotonic() >= deadline:
             raise ProviderTransportError("Tempo total de leitura da resposta excedido.")
         return sock.recv(max_bytes)
-        return sock.recv(max_bytes)
 
     def _parse_response_headers(self, header_block: bytes) -> int:
         lines = header_block.split(b"\r\n")
