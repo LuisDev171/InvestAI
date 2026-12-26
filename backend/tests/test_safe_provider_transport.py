@@ -112,8 +112,8 @@ def test_rejects_non_success_status():
 
 
 def test_rejects_invalid_status_and_excessively_long_content_length():
-    invalid_status = b"HTTP/1.1 2000 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: 2\\r\\n\\r\\n{}"
-    huge_length = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: " + (b"9" * 5000) + b"\\r\\n\\r\\n"
+    invalid_status = b"HTTP/1.1 2000 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+    huge_length = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + (b"9" * 5000) + b"\r\n\r\n"
     for response in (invalid_status, huge_length):
         transport, *_ = make_transport(response)
         with pytest.raises(ProviderTransportError):
@@ -131,8 +131,8 @@ def test_rejects_missing_or_duplicate_content_length():
 
 
 def test_rejects_malformed_response_header_names_and_control_values():
-    malformed_name = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length : 2\\r\\n\\r\\n{}"
-    control_value = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nX-Test: bad\\x01value\\r\\nContent-Length: 2\\r\\n\\r\\n{}"
+    malformed_name = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length : 2\r\n\r\n{}"
+    control_value = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Test: bad\x01value\r\nContent-Length: 2\r\n\r\n{}"
     for response in (malformed_name, control_value):
         transport, *_ = make_transport(response)
         with pytest.raises(ProviderTransportError):
@@ -149,12 +149,12 @@ def test_rejects_chunked_and_compressed_responses():
 
 
 def test_rejects_truncated_body_and_oversized_headers():
-    truncated = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: 5\\r\\n\\r\\n{}"
+    truncated = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n{}"
     transport, *_ = make_transport(truncated)
     with pytest.raises(ProviderTransportError, match="truncado"):
         transport.get_json("https://api.provider.example", "/data")
 
-    oversized = b"HTTP/1.1 200 OK\\r\\nX-Large: " + (b"a" * 128) + b"\\r\\nContent-Length: 2\\r\\nContent-Type: application/json\\r\\n\\r\\n{}"
+    oversized = b"HTTP/1.1 200 OK\r\nX-Large: " + (b"a" * 128) + b"\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}"
     transport, *_ = make_transport(oversized)
     transport.max_header_bytes = 64
     with pytest.raises(ProviderTransportError, match="cabeçalhos"):
