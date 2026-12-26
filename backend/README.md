@@ -61,3 +61,16 @@ A suíte usa SQLite isolado para testes rápidos de contrato e PostgreSQL na CI 
 ## Estado de segurança
 
 O catálogo atual é uma etapa de desenvolvimento. A API ainda não possui autenticação ou autorização; portanto, não deve ser exposta a uma rede pública nem usada com dados pessoais ou financeiros reais. Antes de qualquer exposição, implemente autenticação, autorização por função/usuário, controles de abuso, configuração CORS restritiva, gestão de segredos e auditoria de acesso. Não use o servidor de desenvolvimento como implantação de produção.
+
+
+## Registro de fontes de dados — Fase 3 (primeiro incremento)
+
+A API disponibiliza `/api/v1/data-sources` para cadastrar, consultar, listar, atualizar parcialmente e desativar fontes de dados. O cadastro guarda apenas metadados do provedor; credenciais e chaves de API não devem ser armazenadas nesse recurso.
+
+- `GET /api/v1/data-sources`: lista fontes ativas; `include_inactive=true` é reservado ao ambiente de desenvolvimento até existir autorização.
+- `GET /api/v1/data-sources/{id}`: consulta uma fonte.
+- `POST /api/v1/data-sources`: cadastra metadados.
+- `PATCH /api/v1/data-sources/{id}`: atualiza metadados.
+- `DELETE /api/v1/data-sources/{id}`: desativa sem apagar histórico.
+
+URLs base informadas devem usar HTTPS e não podem apontar para nomes/endereços locais conhecidos. Essa validação não substitui uma allowlist e proteção contra DNS rebinding/SSRF; ainda não existe cliente HTTP que busque URLs cadastradas. A API permanece dev-only e sem autenticação.
