@@ -10,12 +10,25 @@ API FastAPI do InvestAI. O backend permanece em desenvolvimento e não deve ser 
 
 O provedor MOCK gera valores fictícios e determinísticos. Esses valores não representam cotações reais e não devem ser usados para decisões financeiras. A ingestão automática só aceita fontes cadastradas com `provider_type=MOCK`; `base_url` não é acessada. Nenhuma requisição HTTP externa é executada nesta etapa.
 
-## Política preliminar de endpoints de provedores
+## Transporte seguro de provedores — implementado, ainda não habilitado para ingestão
 
-O módulo `app.security.provider_endpoint` implementa uma validação preliminar que exige HTTPS, porta 443, ausência de credenciais/query/fragmento, hostname em allowlist exata e respostas DNS exclusivamente com IPs globalmente roteáveis. A allowlist futura é configurada por `INVESTAI_ALLOWED_PROVIDER_HOSTS`, separando hosts por vírgula; vazia por padrão significa nenhum host aprovado.
+O módulo `app.security.provider_endpoint` faz o preflight de HTTPS, porta 443, hostname em allowlist exata e DNS exclusivamente global. A allowlist futura é configurada por `INVESTAI_ALLOWED_PROVIDER_HOSTS`, separada por vírgulas e vazia por padrão.
 
-**Esta validação é apenas preflight e não habilita chamadas HTTP.** DNS pode mudar entre a validação e a conexão (DNS rebinding). Antes de um adaptador real, o transporte deverá conectar ao IP validado mantendo Host/SNI/TLS corretos, revalidar/redirecionamentos desabilitados, aplicar timeout e limite de bytes, validar content-type/schema, rate limit, circuit breaker e controles de saída de rede. Também será necessária revisão dos termos e da licença da API escolhida.
+O módulo `app.integrations.market_data.safe_transport.SafeProviderTransport` implementa GET HTTPS com conexão direta a um dos IPs retornados pelo preflight. O hostname original é preservado no SNI TLS e no cabeçalho Host, enquanto a conexão TCP usa o IP validado; isso fecha a janela de DNS rebinding entre preflight e conexão. A validação de certificado TLS padrão permanece ativa.
 
-A camada de qualidade rejeita valores inválidos, datas futuras, moedas divergentes e duplicatas no lote; observações antigas recebem status `STALE`. Dados aceitos permanecem `UNVERIFIED` até existir um processo independente de validação. Duplicatas já persistidas são contabilizadas separadamente, permitindo reexecutar a ingestão sem duplicar registros.
+Controles implementados:
+- Sem redirecionamentos (qualquer 3xx é rejeitado).
+- Sem proxy ambiental, cookies, compressão ou transferência chunked.
+- Timeout separado de conexão e leitura.
+- Limite de bytes e de tamanho total dos cabeçalhos.
+- Content-Length único e obrigatório; corpo truncado é rejeitado.
+- Content-Type JSON obrigatório, UTF-8 e parsing JSON.
+- Validação opcional do payload com modelo Pydantic.
+- Caminho relativo à origem e cabeçalhos protegidos contra CRLF/injeção.
+- Tentativa de IPs globais já validados, sem nova resolução DNS durante a conexão.
 
-O produto diferencia histórico, simulação e projeção hipotética. Cada dado deve carregar fonte, data de referência, unidade, periodicidade e proveniência. Não há promessa de retorno nem recomendação personalizada de compra/venda.
+Limitações deliberadas: apenas GET; apenas respostas JSON com Content-Length; respostas chunked/comprimidas são recusadas; não há retry automático de requisições HTTP, cache, rate limiting, circuit breaker ou integração de credenciais/segredos nesta etapa. Cabeçalhos de autenticação futuros deverão vir de um gestor de segredos e nunca de URLs ou logs. A implantação também exigirá política de egress/firewall e revisão de compatibilidade/termos do provedor.
+
+**A camada de transporte não está conectada ao fluxo de ingestão.** Nenhum adaptador financeiro real foi adicionado; a ingestão segue restrita a MOCK até uma etapa explícita posterior, com testes e revisão.
+
+A camada de qualidade rejeita valores inválidos, datas futuras, moedas divergentes e duplicatas no lote; observações antigas recebem status `STALE`. Dados aceitos permanecem `UNVERIFIED` até existir um processo independente de validação. O produto diferencia histórico, simulação e projeção hipotética e não promete retorno nem fornece recomendação personalizada de compra/venda.
