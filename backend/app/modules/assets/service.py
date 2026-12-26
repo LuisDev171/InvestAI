@@ -29,7 +29,7 @@ class AssetService:
         if source_id is not None and self.db.scalar(
             select(DataSource.id).where(DataSource.id == source_id, DataSource.is_active.is_(True))
         ) is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A fonte de dados informada não existe ou está inativa.")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A fonte de dados informada não existe ou está inativa.")
 
     def create_asset(self, payload: AssetCreate) -> Asset:
         self._validate_source(payload.source_id)
