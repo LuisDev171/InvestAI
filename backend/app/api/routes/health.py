@@ -1,6 +1,9 @@
 """Liveness and dependency readiness probes."""
 from fastapi import APIRouter, Request, Response, status
+from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
+
+from app.database.session import engine
 
 router = APIRouter(tags=["health"])
 
@@ -12,7 +15,7 @@ async def health_check() -> dict[str, str]:
 
 @router.get("/ready", summary="Application readiness check")
 async def readiness_check(request: Request, response: Response) -> dict[str, str]:
-    """Readiness requires the shared Redis protection dependency."""
+    """Readiness requires both PostgreSQL and the shared Redis dependency."""
     client = getattr(request.app.state, "redis_client", None)
     if client is None:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
@@ -22,4 +25,14 @@ async def readiness_check(request: Request, response: Response) -> dict[str, str
     except Exception:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "not_ready", "dependency": "redis"}
-    return {"status": "ready", "dependency": "redis"}
+
+    def check_database() -> None:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    try:
+        await run_in_threadpool(check_database)
+    except Exception:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "not_ready", "dependency": "postgresql"}
+    return {"status": "ready", "dependencies": "redis,postgresql"}
