@@ -1,22 +1,30 @@
-"""Controlled ingestion orchestration with mandatory provider resilience controls."""
+"""Controlled ingestion orchestration with atomic quote persistence."""
 from datetime import date
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.integrations.market_data.base import MarketDataProvider, ProviderError
 from app.integrations.market_data.mock import MockMarketDataProvider
 from app.models.asset import Asset
 from app.models.data_source import DataSource
+from app.models.market_quote import MarketQuote
 from app.modules.market_data.quality import assess_observations
-from app.modules.market_data.schemas import MarketQuoteCreate
-from app.modules.market_data.service import MarketQuoteService
 from app.security.provider_resilience import (
-    ProviderPermit,
     ProviderResilienceUnavailable,
     RedisProviderResilience,
 )
+
+
+def _is_duplicate_observation(exc: IntegrityError) -> bool:
+    original = str(getattr(exc, "orig", exc)).lower()
+    return (
+        "uq_market_quotes_observation" in original
+        or "market_quotes.asset_id, market_quotes.data_source_id, market_quotes.reference_date, market_quotes.frequency, market_quotes.unit" in original
+        or "unique constraint failed: market_quotes.asset_id, market_quotes.data_source_id, market_quotes.reference_date, market_quotes.frequency, market_quotes.unit" in original
+    )
 
 
 class MarketDataIngestionService:
@@ -134,33 +142,42 @@ class MarketDataIngestionService:
         )
         stale = set(quality.stale_dates)
         inserted = duplicates = 0
-        rejected = len(quality.issues)
-        quote_service = MarketQuoteService(self.db)
-        for observation in quality.accepted:
-            payload = MarketQuoteCreate(
-                asset_id=asset.id,
-                data_source_id=source.id,
-                reference_date=observation.reference_date,
-                value=observation.value,
-                currency=observation.currency,
-                unit=observation.unit,
-                frequency=observation.frequency,
-                data_status=(
-                    "STALE"
-                    if observation.reference_date in stale
-                    else "UNVERIFIED"
-                ),
-                external_id=observation.external_id,
-                provider_symbol=observation.provider_symbol,
-            )
-            try:
-                quote_service.create(payload)
-                inserted += 1
-            except HTTPException as exc:
-                if exc.status_code == status.HTTP_409_CONFLICT:
-                    duplicates += 1
-                else:
+
+        try:
+            for observation in quality.accepted:
+                quote = MarketQuote(
+                    asset_id=asset.id,
+                    data_source_id=source.id,
+                    reference_date=observation.reference_date,
+                    value=observation.value,
+                    currency=observation.currency,
+                    unit=observation.unit,
+                    frequency=observation.frequency,
+                    data_status=(
+                        "STALE"
+                        if observation.reference_date in stale
+                        else "UNVERIFIED"
+                    ),
+                    external_id=observation.external_id,
+                    provider_symbol=observation.provider_symbol,
+                )
+                try:
+                    # Each savepoint isolates a duplicate race while the outer
+                    # transaction commits all successful rows as one unit.
+                    with self.db.begin_nested():
+                        self.db.add(quote)
+                        self.db.flush()
+                    inserted += 1
+                except IntegrityError as exc:
+                    if _is_duplicate_observation(exc):
+                        duplicates += 1
+                        continue
                     raise
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+
         return {
             "provider": self.provider.name,
             "asset_id": asset.id,
@@ -168,7 +185,7 @@ class MarketDataIngestionService:
             "received": len(observations),
             "inserted": inserted,
             "duplicates": duplicates,
-            "rejected": rejected,
+            "rejected": len(quality.issues),
             "stale": len(stale),
             "issues": [
                 {
