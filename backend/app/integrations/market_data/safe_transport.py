@@ -112,7 +112,11 @@ class SafeProviderTransport:
                 tls_socket.settimeout(self.read_timeout)
                 self._send_request(tls_socket, endpoint.hostname, request_target, safe_headers)
                 payload = self._read_json_response(tls_socket)
-                decoded = json.loads(payload)
+                decoded = json.loads(
+                    payload,
+                    parse_constant=self._reject_json_constant,
+                    object_pairs_hook=self._reject_duplicate_json_keys,
+                )
                 if response_model is not None:
                     try:
                         return response_model.model_validate(decoded)
@@ -129,6 +133,19 @@ class SafeProviderTransport:
                 elif raw_socket is not None:
                     raw_socket.close()
         raise ProviderTransportError("Não foi possível concluir uma conexão HTTPS segura com os IPs validados.") from last_error
+
+    @staticmethod
+    def _reject_json_constant(value: str) -> Any:
+        raise ProviderTransportError(f"Constante JSON não permitida: {value}.")
+
+    @staticmethod
+    def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ProviderTransportError(f"Chave JSON duplicada: {key}.")
+            result[key] = value
+        return result
 
     @staticmethod
     def _validate_headers(headers: Mapping[str, str]) -> dict[str, str]:
@@ -177,7 +194,12 @@ class SafeProviderTransport:
 
         status_line = read_header_line().decode("iso-8859-1").strip()
         parts = status_line.split(" ", 2)
-        if len(parts) < 2 or not parts[0].startswith("HTTP/1.") or len(parts[1]) != 3 or not parts[1].isdigit():
+        if (
+            len(parts) < 2
+            or parts[0] not in {"HTTP/1.0", "HTTP/1.1"}
+            or len(parts[1]) != 3
+            or not parts[1].isdigit()
+        ):
             raise ProviderTransportError("Status line HTTP inválida.")
         status_code = int(parts[1])
         if 300 <= status_code < 400:
