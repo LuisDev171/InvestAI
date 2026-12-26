@@ -14,6 +14,7 @@ import time
 import ssl
 import queue
 import threading
+import math
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,6 +32,8 @@ class ProviderTransportError(RuntimeError):
 
 
 _DNS_WORKERS = threading.BoundedSemaphore(4)
+_MAX_RESPONSE_BYTES_HARD_CAP = 10_000_000
+_MAX_HEADER_BYTES_HARD_CAP = 65_536
 
 
 class SafeProviderTransport:
@@ -54,10 +57,14 @@ class SafeProviderTransport:
         _test_tls_context: ssl.SSLContext | None = None,
         _test_readiness_waiter: Callable | None = None,
     ) -> None:
-        if connect_timeout <= 0 or read_timeout <= 0 or resolver_timeout <= 0:
-            raise ValueError("Todos os timeouts devem ser positivos.")
-        if max_response_bytes <= 0 or max_header_bytes <= 0:
-            raise ValueError("Limites de resposta devem ser positivos.")
+        timeouts = (connect_timeout, read_timeout, resolver_timeout)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0 for value in timeouts):
+            raise ValueError("Todos os timeouts devem ser números finitos e positivos.")
+        if (isinstance(max_response_bytes, bool) or not isinstance(max_response_bytes, int)
+                or isinstance(max_header_bytes, bool) or not isinstance(max_header_bytes, int)
+                or not 0 < max_response_bytes <= _MAX_RESPONSE_BYTES_HARD_CAP
+                or not 0 < max_header_bytes <= _MAX_HEADER_BYTES_HARD_CAP):
+            raise ValueError("Limites de resposta devem ser inteiros positivos e respeitar os limites absolutos.")
         self.allowed_hosts = frozenset(allowed_hosts)
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
@@ -144,7 +151,7 @@ class SafeProviderTransport:
                 return decoded
             except ProviderTransportError:
                 raise
-            except (OSError, ssl.SSLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            except (OSError, ssl.SSLError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
                 last_error = exc
                 if time.monotonic() >= connection_deadline:
                     break
@@ -176,7 +183,12 @@ class SafeProviderTransport:
             finally:
                 _DNS_WORKERS.release()
 
-        threading.Thread(target=resolve, name="investai-provider-dns", daemon=True).start()
+        worker = threading.Thread(target=resolve, name="investai-provider-dns", daemon=True)
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            _DNS_WORKERS.release()
+            raise ProviderTransportError("Não foi possível iniciar a resolução DNS isolada.") from exc
         try:
             remaining = dns_deadline - time.monotonic()
             if remaining <= 0:
