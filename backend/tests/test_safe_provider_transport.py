@@ -157,7 +157,7 @@ def test_rejects_truncated_body_and_oversized_headers():
     oversized = b"HTTP/1.1 200 OK\r\nX-Large: " + (b"a" * 128) + b"\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}"
     transport, *_ = make_transport(oversized)
     transport.max_header_bytes = 64
-    with pytest.raises(ProviderTransportError, match="cabeçalhos"):
+    with pytest.raises(ProviderTransportError, match="[Cc]abeçalhos"):
         transport.get_json("https://api.provider.example", "/data")
 
 
