@@ -189,7 +189,7 @@ def test_rejects_wrong_content_type_and_malformed_json():
 
 
 def test_rejects_non_utf8_json_body():
-    invalid_utf8, *_ = make_transport(http_response(b"\\xff"))
+    invalid_utf8, *_ = make_transport(http_response(b"\xff"))
     with pytest.raises(ProviderTransportError, match="UTF-8"):
         invalid_utf8.get_json("https://api.provider.example", "/data")
 
