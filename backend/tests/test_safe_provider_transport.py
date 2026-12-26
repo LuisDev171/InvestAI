@@ -111,6 +111,15 @@ def test_rejects_non_success_status():
         transport.get_json("https://api.provider.example", "/data")
 
 
+def test_rejects_invalid_status_and_excessively_long_content_length():
+    invalid_status = b"HTTP/1.1 2000 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: 2\\r\\n\\r\\n{}"
+    huge_length = b"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: " + (b"9" * 5000) + b"\\r\\n\\r\\n"
+    for response in (invalid_status, huge_length):
+        transport, *_ = make_transport(response)
+        with pytest.raises(ProviderTransportError):
+            transport.get_json("https://api.provider.example", "/data")
+
+
 def test_rejects_missing_or_duplicate_content_length():
     for response in [
         b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}",
