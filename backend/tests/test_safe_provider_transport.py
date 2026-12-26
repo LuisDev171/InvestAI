@@ -1,5 +1,4 @@
 """Tests for pinned-IP provider transport; all network behavior is faked."""
-import io
 import shutil
 import socketserver
 import subprocess
@@ -30,6 +29,12 @@ class FakeSocket:
         self.sent = b""
         self.timeout = None
         self.closed = False
+        self.offset = 0
+
+    def recv(self, max_bytes):
+        chunk = self.response[self.offset:self.offset + max_bytes]
+        self.offset += len(chunk)
+        return chunk
 
     def settimeout(self, value):
         self.timeout = value
@@ -81,6 +86,7 @@ def make_transport(response, *, addresses=("8.8.8.8",), max_bytes=1024):
         connector=connector,
         tls_context=context,
         max_response_bytes=max_bytes,
+        readiness_waiter=lambda readable, writable, exceptional, timeout: (readable, [], []),
     )
     return transport, fake_socket, targets, context
 
@@ -234,6 +240,20 @@ def test_rejects_non_ascii_or_whitespace_request_paths_and_headers():
             transport.get_json("https://api.provider.example", path)
     with pytest.raises(ProviderTransportError, match="ASCII visíveis"):
         transport.get_json("https://api.provider.example", "/data", headers={"X-Name": "café"})
+
+
+def test_enforces_one_absolute_response_read_deadline():
+    fake_socket = FakeSocket(http_response("{}"))
+    transport = SafeProviderTransport(
+        allowed_hosts={"api.provider.example"},
+        resolver=dns_for("8.8.8.8"),
+        connector=lambda address, timeout: fake_socket,
+        tls_context=FakeTLSContext(),
+        readiness_waiter=lambda readable, writable, exceptional, timeout: ([], [], []),
+        read_timeout=0.01,
+    )
+    with pytest.raises(ProviderTransportError, match="Tempo total de leitura"):
+        transport.get_json("https://api.provider.example", "/data")
 
 
 def test_rejects_private_dns_before_connecting():
