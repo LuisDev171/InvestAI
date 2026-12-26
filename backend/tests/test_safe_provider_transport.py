@@ -176,6 +176,15 @@ def test_rejects_wrong_content_type_and_malformed_json():
         malformed.get_json("https://api.provider.example", "/data")
 
 
+def test_rejects_nonstandard_json_constants_and_duplicate_keys():
+    non_finite, *_ = make_transport(http_response('{"price": NaN}'))
+    duplicate, *_ = make_transport(http_response('{"price": 10, "price": 20}'))
+    with pytest.raises(ProviderTransportError, match="Constante JSON"):
+        non_finite.get_json("https://api.provider.example", "/data")
+    with pytest.raises(ProviderTransportError, match="duplicada"):
+        duplicate.get_json("https://api.provider.example", "/data")
+
+
 def test_validates_response_schema():
     transport, *_ = make_transport(http_response('{"symbol":"ABC"}'))
     with pytest.raises(ProviderTransportError, match="schema"):
