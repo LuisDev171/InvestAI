@@ -5,6 +5,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database.base import Base
+from types import SimpleNamespace
+from app.api.dependencies.auth import get_current_user
 from app.database.session import get_db
 from app.main import app
 
@@ -21,11 +23,13 @@ def client():
         finally:
             db.close()
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
