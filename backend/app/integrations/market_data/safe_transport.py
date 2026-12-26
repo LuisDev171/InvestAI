@@ -207,6 +207,10 @@ class SafeProviderTransport:
             if not chunk:
                 raise ProviderTransportError("Corpo HTTP truncado: Content-Length não foi atendido.")
             body.extend(chunk)
+        try:
+            bytes(body).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ProviderTransportError("O corpo JSON deve estar codificado em UTF-8.") from exc
         return bytes(body)
 
     def _recv_before_deadline(self, sock: Any, max_bytes: int, deadline: float) -> bytes:
