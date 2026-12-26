@@ -17,7 +17,10 @@ class AssetCreate(BaseModel):
     @field_validator("ticker", "asset_class", "market", "currency")
     @classmethod
     def normalize_codes(cls, value: str) -> str:
-        return value.strip().upper()
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("O código não pode ficar vazio.")
+        return normalized
 
     @field_validator("name")
     @classmethod
@@ -45,7 +48,12 @@ class AssetUpdate(BaseModel):
     @field_validator("ticker", "asset_class", "market", "currency")
     @classmethod
     def normalize_codes(cls, value: str | None) -> str | None:
-        return value.strip().upper() if value is not None else None
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("O código não pode ficar vazio.")
+        return normalized
 
     @field_validator("name")
     @classmethod
@@ -66,6 +74,10 @@ class AssetUpdate(BaseModel):
     def require_at_least_one_field(self) -> "AssetUpdate":
         if not self.model_fields_set:
             raise ValueError("Informe ao menos um campo para atualização.")
+        nullable_fields = {"ticker", "name", "asset_class", "market", "currency"}
+        null_fields = [field for field in nullable_fields if field in self.model_fields_set and getattr(self, field) is None]
+        if null_fields:
+            raise ValueError("Os campos de identificação não podem ser nulos.")
         return self
 
 
