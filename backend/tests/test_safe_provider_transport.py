@@ -277,7 +277,7 @@ def _start_controlled_https_server(cert_path, key_path, response):
 
     def serve():
         try:
-            raw, _ = listener.accept()
+            raw, _ = listener.get_request()
             with raw:
                 with server_context.wrap_socket(raw, server_side=True) as secure:
                     observed["request"].append(secure.recv(4096))
