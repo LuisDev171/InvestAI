@@ -39,7 +39,7 @@ PostgreSQL será o banco relacional principal e Redis ficará reservado para cac
 
 ```bash
 git clone https://github.com/LuisDev171/InvestAI.git
-cd LuisDev171-InvestAI
+cd InvestAI
 cp .env.example .env
 ```
 
