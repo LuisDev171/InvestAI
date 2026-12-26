@@ -38,7 +38,7 @@ PostgreSQL será o banco relacional principal e Redis ficará reservado para cac
 ### 1. Clonar e configurar variáveis
 
 ```bash
-git clone https://github.com/LuisDev171/LuisDev171-InvestAI.git
+git clone https://github.com/LuisDev171/InvestAI.git
 cd LuisDev171-InvestAI
 cp .env.example .env
 ```
@@ -81,7 +81,7 @@ Em outro terminal:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -91,7 +91,7 @@ Frontend: http://localhost:5173
 
 Backend: `cd backend && pytest -q`
 
-Frontend: `cd frontend && npm install && npm run build`
+Frontend: `cd frontend && npm ci && npm run build`
 
 ## Princípios de engenharia
 
@@ -105,6 +105,6 @@ Frontend: `cd frontend && npm install && npm run build`
 
 ## Status
 
-**Etapa 1 — Fundação do repositório:** em implementação.
+**Etapas 1 e 2 — Fundação e API de ativos:** implementadas e validadas pela CI. O projeto ainda está em desenvolvimento e não está pronto para produção.
 
 Veja `docs/architecture/overview.md` para as decisões arquiteturais iniciais.
