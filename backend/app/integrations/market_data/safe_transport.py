@@ -70,7 +70,7 @@ class SafeProviderTransport:
     def _validate_request_path(path: str) -> str:
         if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
             raise ProviderTransportError("O caminho da requisição deve ser relativo à origem e começar com uma única barra.")
-        if not path.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in path) or "\\\\" in path:
+        if not path.isascii() or any(ord(char) < 33 or ord(char) > 126 for char in path) or "\\" in path:
             raise ProviderTransportError("O caminho deve usar ASCII visível, sem espaços, controles ou barras invertidas.")
         parsed = urlsplit(path)
         if parsed.scheme or parsed.netloc or parsed.fragment:
