@@ -74,3 +74,14 @@ A API disponibiliza `/api/v1/data-sources` para cadastrar, consultar, listar, at
 - `DELETE /api/v1/data-sources/{id}`: desativa sem apagar histórico.
 
 URLs base informadas devem usar HTTPS e não podem apontar para nomes/endereços locais conhecidos. Essa validação não substitui uma allowlist e proteção contra DNS rebinding/SSRF; ainda não existe cliente HTTP que busque URLs cadastradas. A API permanece dev-only e sem autenticação.
+
+
+## Histórico financeiro — Fase 3 (segundo incremento)
+
+A tabela `market_quotes` armazena observações históricas com `Decimal/Numeric(24,10)`, ativo, fonte obrigatória, data de referência, moeda, unidade, frequência, estado de qualidade, identificador externo, símbolo do provedor e instante de coleta. A combinação ativo/fonte/data/frequência/unidade é única para impedir duplicação da mesma observação dentro da fonte.
+
+Endpoints iniciais:
+- `POST /api/v1/market-data/quotes`: registra uma observação histórica já obtida por uma fonte confiável.
+- `GET /api/v1/market-data/quotes`: consulta observações, com filtros por ativo ou fonte e paginação.
+
+O serviço rejeita ativos/fontes inativos, moeda divergente e valores não positivos. O status padrão é `UNVERIFIED`; nenhum registro é considerado verificado automaticamente. Ainda não há coleta automática nem provedor externo conectado. A ingestão real depende de um provedor oficial/licenciado, validação de termos e implementação de controles de rede/SSRF.
