@@ -436,3 +436,25 @@ def test_production_constructor_does_not_accept_public_connector_or_resolver_hoo
     assert "resolver" not in parameters
     assert "connector" not in parameters
     assert "readiness_waiter" not in parameters
+
+
+
+def test_rejects_credentials_until_a_secret_manager_is_integrated():
+    transport, *_ = make_transport(http_response("{}"))
+    for header in ("Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie"):
+        with pytest.raises(ProviderTransportError, match="gestor de segredos"):
+            transport.get_json(
+                "https://api.provider.example",
+                "/data",
+                headers={header: "Bearer should-not-be-forwarded"},
+            )
+
+
+def test_rejects_duplicate_request_headers_case_insensitively():
+    transport, *_ = make_transport(http_response("{}"))
+    with pytest.raises(ProviderTransportError, match="duplicados"):
+        transport.get_json(
+            "https://api.provider.example",
+            "/data",
+            headers={"X-Trace": "one", "x-trace": "two"},
+        )
