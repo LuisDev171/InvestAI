@@ -23,7 +23,7 @@ def test_accepts_exact_allowlisted_host_with_public_dns():
 
 @pytest.mark.parametrize("url", [
     "http://api.provider.example", "https://user:pass@api.provider.example",
-    "https://api.provider.example:8443", "https://api.provider.example?token=x",
+    "https://api.provider.example:8443", "https://api.provider.example:0", "https://api.provider.example?token=x",
     "https://api.provider.example#fragment", "https://127.0.0.1/api",
 ])
 def test_rejects_unsafe_url_shapes(url):
@@ -59,3 +59,14 @@ def test_rejects_dns_resolution_failure():
         raise socket.gaierror("no DNS")
     with pytest.raises(ProviderEndpointError, match="resolver"):
         validate_provider_endpoint("https://api.provider.example", allowed_hosts={"api.provider.example"}, resolver=failed_resolver)
+
+
+
+def test_rejects_excessive_dns_address_fanout():
+    addresses = [f"8.8.8.{index}" for index in range(1, 18)]
+    with pytest.raises(ProviderEndpointError, match="mais de 16"):
+        validate_provider_endpoint(
+            "https://api.provider.example",
+            allowed_hosts={"api.provider.example"},
+            resolver=resolver_for(*addresses),
+        )
