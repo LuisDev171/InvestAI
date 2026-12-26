@@ -4,6 +4,7 @@ import os
 
 from fastapi.testclient import TestClient
 from redis import Redis
+import pytest
 
 from app.main import app
 from app.security.provider_resilience import RedisProviderResilience
@@ -158,7 +159,7 @@ def test_openapi_schema_is_available() -> None:
 def test_readiness_with_real_postgresql_and_redis() -> None:
     redis_url = os.getenv("REDIS_URL")
     if not redis_url:
-        return
+        pytest.skip("REDIS_URL não configurada.")
     redis_client = Redis.from_url(
         redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
     )
