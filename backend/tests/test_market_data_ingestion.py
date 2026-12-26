@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from redis import Redis
@@ -61,10 +61,13 @@ def client():
     app.dependency_overrides[get_provider_resilience] = lambda: guard
     try:
         with TestClient(app) as test_client:
+            test_client.app.state.test_engine = engine
             yield test_client, guard
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_provider_resilience, None)
+        if hasattr(app.state, "test_engine"):
+            delattr(app.state, "test_engine")
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
@@ -333,3 +336,39 @@ def test_real_redis_rate_limit_is_enforced_by_ingestion_endpoint(client):
         for key in redis_client.scan_iter(match=f"{namespace}:*"):
             redis_client.delete(key)
         redis_client.close()
+
+
+def test_ingestion_rolls_back_all_quotes_when_a_later_insert_fails(client):
+    http, _ = client
+    asset_id, source_id = create_inputs(http)
+    end = previous_business_day(date.today())
+    start = end - timedelta(days=4)
+    payload = {
+        "asset_id": asset_id,
+        "data_source_id": source_id,
+        "symbol": "DEMO1",
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+    }
+
+    engine = http.app.state.test_engine
+    inserted_attempts = 0
+
+    def fail_second_quote_insert(connection, cursor, statement, parameters, context, executemany):
+        nonlocal inserted_attempts
+        if statement.lstrip().upper().startswith("INSERT INTO MARKET_QUOTES"):
+            inserted_attempts += 1
+            if inserted_attempts == 2:
+                raise RuntimeError("simulated persistence failure")
+
+    event.listen(engine, "before_cursor_execute", fail_second_quote_insert)
+    try:
+        with pytest.raises(RuntimeError, match="simulated persistence failure"):
+            http.post("/api/v1/market-data/ingestions/mock", json=payload)
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_second_quote_insert)
+
+    quotes = http.get("/api/v1/market-data/quotes", params={"asset_id": asset_id})
+    assert quotes.status_code == 200, quotes.text
+    assert quotes.json()["total"] == 0
+    assert inserted_attempts == 2
