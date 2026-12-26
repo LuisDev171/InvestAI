@@ -122,7 +122,7 @@ class MarketDataIngestionService:
 
         if not symbol.strip():
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="O símbolo do ativo não pode ficar vazio.",
             )
 
