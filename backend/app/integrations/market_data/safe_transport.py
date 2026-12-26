@@ -88,6 +88,7 @@ class SafeProviderTransport:
     ) -> Any:
         """Perform a bounded GET and optionally validate its JSON against Pydantic."""
         safe_headers = self._validate_headers(headers or {})
+        validated_path = self._validate_request_path(path)
         try:
             endpoint = validate_provider_endpoint(
                 base_url,
@@ -95,7 +96,7 @@ class SafeProviderTransport:
                 resolver=self.resolver,
             )
             base_path = urlsplit(base_url).path.rstrip("/")
-            request_target = self._validate_request_path(base_path + path)
+            request_target = self._validate_request_path(base_path + validated_path)
         except (ProviderEndpointError, ValueError) as exc:
             raise ProviderTransportError(str(exc)) from exc
 
