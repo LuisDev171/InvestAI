@@ -10,3 +10,18 @@ def test_health_endpoint_returns_ok() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "investai-api"}
+
+
+def test_unknown_route_returns_not_found() -> None:
+    response = client.get("/route-that-does-not-exist")
+
+    assert response.status_code == 404
+
+
+def test_openapi_schema_is_available() -> None:
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    assert schema["info"]["title"] == "InvestAI API"
+    assert "/health" in schema["paths"]
