@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.provider_resilience import get_provider_resilience
-from app.database.session import get_db
+from app.database.session import get_db\nfrom app.api.dependencies.auth import require_roles
 from app.modules.market_data.ingestion import MarketDataIngestionService
 from app.modules.market_data.ingestion_schemas import (
     MockIngestionRequest,
