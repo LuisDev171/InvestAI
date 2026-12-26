@@ -1,20 +1,27 @@
-"""HTTP endpoints for historical observations."""
+"""HTTP endpoints for historical observations and controlled ingestion."""
 from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 from app.database.session import get_db
+from app.modules.market_data.ingestion import MarketDataIngestionService
+from app.modules.market_data.ingestion_schemas import MockIngestionRequest, MockIngestionResponse
 from app.modules.market_data.schemas import MarketQuoteCreate, MarketQuoteListResponse, MarketQuoteRead
 from app.modules.market_data.service import MarketQuoteService
 
-router = APIRouter(prefix="/market-data/quotes", tags=["market-data"])
+router = APIRouter(prefix="/market-data", tags=["market-data"])
 
 
-@router.get("", response_model=MarketQuoteListResponse)
+@router.get("/quotes", response_model=MarketQuoteListResponse)
 def list_quotes(db: Annotated[Session, Depends(get_db)], asset_id: int | None = Query(default=None, gt=0), data_source_id: int | None = Query(default=None, gt=0), limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
     items, total = MarketQuoteService(db).list(asset_id=asset_id, data_source_id=data_source_id, limit=limit, offset=offset)
     return MarketQuoteListResponse(items=items, total=total)
 
 
-@router.post("", response_model=MarketQuoteRead, status_code=status.HTTP_201_CREATED)
+@router.post("/quotes", response_model=MarketQuoteRead, status_code=status.HTTP_201_CREATED)
 def create_quote(payload: MarketQuoteCreate, db: Annotated[Session, Depends(get_db)]):
     return MarketQuoteService(db).create(payload)
+
+
+@router.post("/ingestions/mock", response_model=MockIngestionResponse)
+def ingest_mock(payload: MockIngestionRequest, db: Annotated[Session, Depends(get_db)]):
+    return MarketDataIngestionService(db).ingest(**payload.model_dump())

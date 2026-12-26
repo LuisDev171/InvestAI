@@ -1,57 +1,23 @@
-# Visão arquitetural — InvestAI
+# InvestAI — visão de arquitetura
 
-## Objetivo
-Plataforma de análise, comparação e simulação financeira com rastreabilidade de dados, cálculos determinísticos e separação explícita entre dados históricos e cenários hipotéticos.
+## Estado atual
 
-## Estilo arquitetural
-A primeira versão utiliza um monólito modular. Os módulos compartilham o mesmo processo, mas mantêm limites de domínio claros. Microsserviços só serão considerados quando houver necessidade operacional comprovada.
+O InvestAI é uma plataforma educativa de análise, comparação e simulação financeira. O backend usa FastAPI, SQLAlchemy e Alembic; o frontend usa React, TypeScript e Vite; PostgreSQL é o banco principal e Redis é infraestrutura auxiliar, nunca fonte oficial de dados financeiros.
 
-## Contextos de domínio
-- Identidade: usuários, autenticação, sessões e permissões.
-- Catálogo: classes, produtos e características dos ativos.
-- Dados de mercado: conectores, normalização, proveniência e atualização.
-- Registro de fontes: metadados de provedores, sem armazenamento de credenciais.
-- Análise: métricas, critérios e explicabilidade.
-- Simulação: premissas, fórmulas, cenários e memória de cálculo.
-- Carteiras: posições declaradas pelo usuário e carteiras hipotéticas.
-- Relatórios: documentos e trilha das fontes utilizadas.
-- Assistente: explicações com dados validados.
-- Auditoria: eventos e rastreabilidade administrativa.
+## Catálogo e proveniência
 
-## Camadas
-1. API: valida HTTP, autentica e traduz requisições.
-2. Aplicação: coordena casos de uso.
-3. Domínio: regras de negócio e cálculos puros.
-4. Infraestrutura: banco, cache, provedores externos e filas.
+O catálogo de ativos e o registro de fontes de dados estão implementados. Observações históricas são armazenadas em `market_quotes`, com vínculo obrigatório ao ativo e à fonte, data de referência, valor decimal, moeda, unidade, frequência, status e horário de coleta. A migração `0002_market_quotes` cria a estrutura e a restrição de unicidade da observação.
 
-Rotas não devem conter cálculos financeiros complexos nem consultas SQL ad hoc.
+## Integração e ingestão — fase 3
 
-## Dados financeiros
-Cada observação deverá carregar, quando aplicável, fonte, instante de coleta, data de referência, unidade, periodicidade, metodologia e status de qualidade. Valores ausentes não serão substituídos silenciosamente por zero. Dados simulados serão identificados como simulados.
+Existe um contrato `MarketDataProvider` e um provedor `MockMarketDataProvider` determinístico, sem chamadas externas. A rota `POST /api/v1/market-data/ingestions/mock` executa ingestão controlada somente para fontes `MOCK`, normaliza metadados, valida moeda/data/valor, rejeita duplicatas no lote, marca dados antigos como `STALE` e mantém os demais como `UNVERIFIED`. Duplicatas já persistidas são contadas sem interromper o lote.
 
-## Segurança
-- Autorização no servidor para todo recurso privado.
-- Senhas com algoritmo de hash apropriado.
-- Segredos somente em ambiente seguro.
-- Logs sem credenciais ou tokens.
-- Testes de isolamento entre usuários.
-- Migrações versionadas e backups testáveis.
+**Os preços do provedor MOCK são fictícios. Não são dados de mercado, previsões nem recomendações.** Nenhum endpoint externo é chamado e o campo `base_url` do registro de fontes não é utilizado para fazer requisições.
 
-## Decisões
-- Monólito modular antes de microsserviços.
-- PostgreSQL como fonte persistente principal.
-- Redis para cache/filas, nunca como fonte oficial.
-- Cálculos determinísticos fora do modelo de IA.
-- Dados com fonte e data antes de rankings ou explicações.
-- Sem aconselhamento individualizado no escopo inicial.
+## Próximas proteções obrigatórias
 
-## Evolução planejada
-1. Fundação, persistência e migrações — implementadas.
-2. Catálogo inicial de ativos — implementado, ainda sem autenticação.
-3. Registro de provedores e ingestão rastreável de dados financeiros.
-4. Autenticação, autorização e isolamento por usuário antes de qualquer exposição pública.
-5. Histórico de preços e métricas de qualidade dos dados.
-6. Motor de simulação com testes de referência.
-7. Métricas de risco e comparador explicável.
-8. Carteiras, relatórios e assistente educativo fundamentado em dados.
-9. Observabilidade, hardening, backups e deploy.
+Antes de qualquer provedor HTTP real: escolher API oficial/licenciada e verificar termos; implementar allowlist de hosts, resolução e validação de todos os IPs, bloqueio de loopback/privados/link-local, proteção contra DNS rebinding, redirects desabilitados, timeout, limite de bytes, validação de content-type/schema, rate limit, circuit breaker e egress control. Autenticação e autorização também são pré-requisitos para exposição fora do ambiente de desenvolvimento.
+
+## Limites do produto
+
+Histórico, simulação e projeção hipotética devem ser identificados separadamente. Cada dado deve carregar fonte, data de referência, unidade, periodicidade e proveniência. O produto não promete retorno e não deve gerar recomendações personalizadas de compra/venda sem avaliação regulatória e profissional adequada.
