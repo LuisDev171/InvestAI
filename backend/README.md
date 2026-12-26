@@ -22,7 +22,7 @@ Controles implementados:
 - Prazo máximo de DNS (2 s), com no máximo quatro consultas bloqueadas simultâneas no processo; consultas que excedem o prazo não criam threads ilimitadas.
 - Orçamento global de conexão TCP + handshake TLS compartilhado por todos os IPs resolvidos (3 s por padrão), sem reiniciar o prazo a cada endereço.
 - Prazo absoluto para a resposta HTTP completa (mitiga slowloris por envio fragmentado).
-- Limite de bytes e de tamanho total dos cabeçalhos.
+- Limite configurável de resposta (com teto absoluto de 10 MB) e de cabeçalhos (teto absoluto de 64 KiB), além do limite de 16 KiB para cabeçalhos de saída.
 - Content-Length único e obrigatório; corpo truncado é rejeitado.
 - Content-Type JSON obrigatório, UTF-8 e parsing JSON.
 - JSON estrito: rejeita constantes não padronizadas (NaN/Infinity) e chaves duplicadas.
