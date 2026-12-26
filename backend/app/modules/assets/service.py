@@ -12,6 +12,8 @@ from app.modules.assets.schemas import AssetCreate, AssetUpdate
 
 
 class AssetService:
+    DUPLICATE_ASSET_CONSTRAINT = "uq_assets_ticker_market"
+
     def __init__(self, db: Session) -> None:
         self.db = db
         self.repository = AssetRepository(db)
@@ -51,6 +53,19 @@ class AssetService:
         asset.is_active = False
         return self._save(asset)
 
+    @classmethod
+    def _is_duplicate_asset_error(cls, exc: IntegrityError) -> bool:
+        original = exc.orig
+        diagnostic = getattr(original, "diag", None)
+        constraint_name = getattr(diagnostic, "constraint_name", None)
+        if constraint_name:
+            return constraint_name == cls.DUPLICATE_ASSET_CONSTRAINT
+
+        # SQLite is used by isolated API tests and reports the columns instead
+        # of the named PostgreSQL constraint.
+        message = str(original).lower()
+        return "unique constraint failed: assets.ticker, assets.market" in message
+
     def _save(self, asset: Asset) -> Asset:
         try:
             self.db.commit()
@@ -58,7 +73,9 @@ class AssetService:
             return asset
         except IntegrityError as exc:
             self.db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Já existe um ativo com esse ticker e mercado.",
-            ) from exc
+            if self._is_duplicate_asset_error(exc):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Já existe um ativo com esse ticker e mercado.",
+                ) from exc
+            raise
