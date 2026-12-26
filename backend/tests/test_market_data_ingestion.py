@@ -43,6 +43,13 @@ def create_inputs(client, provider_type="MOCK"):
     return asset.json()["id"], source.json()["id"]
 
 
+def previous_business_day(reference: date) -> date:
+    current = reference
+    while current.weekday() >= 5:
+        current -= timedelta(days=1)
+    return current
+
+
 def test_mock_provider_is_deterministic():
     provider = MockMarketDataProvider()
     start = date(2026, 12, 21)
@@ -74,8 +81,8 @@ def test_quality_rejects_future_wrong_currency_and_duplicate_rows():
 
 def test_mock_ingestion_persists_provenance_and_is_idempotent(client):
     asset_id, source_id = create_inputs(client)
-    today = date.today()
-    payload = {"asset_id": asset_id, "data_source_id": source_id, "symbol": "DEMO1", "start_date": today.isoformat(), "end_date": today.isoformat()}
+    reference_day = previous_business_day(date.today())
+    payload = {"asset_id": asset_id, "data_source_id": source_id, "symbol": "DEMO1", "start_date": reference_day.isoformat(), "end_date": reference_day.isoformat()}
     first = client.post("/api/v1/market-data/ingestions/mock", json=payload)
     assert first.status_code == 200, first.text
     assert first.json()["received"] == 1
