@@ -10,6 +10,7 @@ A primeira versão utiliza um monólito modular. Os módulos compartilham o mesm
 - Identidade: usuários, autenticação, sessões e permissões.
 - Catálogo: classes, produtos e características dos ativos.
 - Dados de mercado: conectores, normalização, proveniência e atualização.
+- Registro de fontes: metadados de provedores, sem armazenamento de credenciais.
 - Análise: métricas, critérios e explicabilidade.
 - Simulação: premissas, fórmulas, cenários e memória de cálculo.
 - Carteiras: posições declaradas pelo usuário e carteiras hipotéticas.
