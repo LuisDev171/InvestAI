@@ -166,6 +166,30 @@ def test_rejects_reserved_and_injected_request_headers():
         transport.get_json("https://api.provider.example", "/data", headers={"X-Test": "ok\r\nHost: evil"})
 
 
+def test_default_tls_context_requires_certificate_and_hostname_validation():
+    transport = SafeProviderTransport(allowed_hosts={"api.provider.example"})
+    assert transport.tls_context.verify_mode == ssl.CERT_REQUIRED
+    assert transport.tls_context.check_hostname
+    assert transport.tls_context.minimum_version >= ssl.TLSVersion.TLSv1_2
+
+
+def test_rejects_insecure_custom_tls_context():
+    with pytest.raises(ValueError, match="contexto TLS"):
+        SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            tls_context=ssl._create_unverified_context(),
+        )
+
+
+def test_rejects_non_ascii_or_whitespace_request_paths_and_headers():
+    transport, *_ = make_transport(http_response("{}"))
+    for path in ("/cotação", "/path with space", "/back\\\\slash"):
+        with pytest.raises(ProviderTransportError):
+            transport.get_json("https://api.provider.example", path)
+    with pytest.raises(ProviderTransportError, match="ASCII visíveis"):
+        transport.get_json("https://api.provider.example", "/data", headers={"X-Name": "café"})
+
+
 def test_rejects_private_dns_before_connecting():
     transport, *_ = make_transport(http_response("{}"), addresses=("127.0.0.1",))
     with pytest.raises(ProviderTransportError, match="globalmente roteável"):
