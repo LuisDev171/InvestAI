@@ -133,3 +133,20 @@ def test_missing_asset_returns_not_found(client: TestClient) -> None:
     response = client.get("/api/v1/assets/999999")
 
     assert response.status_code == 404
+
+
+def test_update_requires_a_non_empty_payload(client: TestClient) -> None:
+    created = client.post("/api/v1/assets", json=sample_asset())
+    asset_id = created.json()["id"]
+
+    empty_update = client.put(f"/api/v1/assets/{asset_id}", json={})
+    null_name = client.put(f"/api/v1/assets/{asset_id}", json={"name": None})
+
+    assert empty_update.status_code == 422
+    assert null_name.status_code == 422
+
+
+def test_invalid_data_source_returns_validation_error(client: TestClient) -> None:
+    response = client.post("/api/v1/assets", json=sample_asset(source_id=99999))
+
+    assert response.status_code == 422
