@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+import select
 import socket
+import time
 import ssl
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
@@ -44,6 +46,7 @@ class SafeProviderTransport:
         resolver: Callable = socket.getaddrinfo,
         connector: Callable = socket.create_connection,
         tls_context: ssl.SSLContext | None = None,
+        readiness_waiter: Callable = select.select,
     ) -> None:
         if connect_timeout <= 0 or read_timeout <= 0:
             raise ValueError("Timeouts devem ser positivos.")
@@ -56,6 +59,7 @@ class SafeProviderTransport:
         self.max_header_bytes = max_header_bytes
         self.resolver = resolver
         self.connector = connector
+        self.readiness_waiter = readiness_waiter
         self.tls_context = tls_context or ssl.create_default_context()
         if tls_context is None:
             self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -177,55 +181,75 @@ class SafeProviderTransport:
         sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
 
     def _read_json_response(self, sock: Any) -> bytes:
-        # Explicitly close the buffered file wrapper before the underlying TLS socket.
-        with sock.makefile("rb") as stream:
-            return self._parse_json_stream(stream)
+        """Read one bounded response under a single absolute read deadline."""
+        deadline = time.monotonic() + self.read_timeout
+        received = bytearray()
+        header_end = -1
+        while header_end < 0:
+            if len(received) > self.max_header_bytes:
+                raise ProviderTransportError("Cabeçalhos HTTP acima do limite.")
+            chunk = self._recv_before_deadline(sock, min(4096, self.max_header_bytes + 1 - len(received)), deadline)
+            if not chunk:
+                raise ProviderTransportError("Cabeçalhos HTTP ausentes ou incompletos.")
+            received.extend(chunk)
+            header_end = received.find(b"\r\n\r\n")
+            if header_end < 0 and len(received) > self.max_header_bytes:
+                raise ProviderTransportError("Cabeçalhos HTTP acima do limite.")
+            if header_end >= 0 and header_end + 4 > self.max_header_bytes:
+                raise ProviderTransportError("Cabeçalhos HTTP acima do limite.")
+        header_block = bytes(received[:header_end])
+        body = bytearray(received[header_end + 4:])
+        content_length = self._parse_response_headers(header_block)
+        if len(body) > content_length:
+            raise ProviderTransportError("A resposta contém bytes excedentes após o Content-Length.")
+        while len(body) < content_length:
+            chunk = self._recv_before_deadline(sock, content_length - len(body), deadline)
+            if not chunk:
+                raise ProviderTransportError("Corpo HTTP truncado: Content-Length não foi atendido.")
+            body.extend(chunk)
+        return bytes(body)
 
-    def _parse_json_stream(self, stream: Any) -> bytes:
-        consumed = 0
+    def _recv_before_deadline(self, sock: Any, max_bytes: int, deadline: float) -> bytes:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProviderTransportError("Tempo total de leitura da resposta excedido.")
+        try:
+            readable, _, _ = self.readiness_waiter([sock], [], [], remaining)
+        except OSError as exc:
+            raise ProviderTransportError("Falha ao aguardar dados HTTPS.") from exc
+        if not readable:
+            raise ProviderTransportError("Tempo total de leitura da resposta excedido.")
+        return sock.recv(max_bytes)
 
-        def read_header_line() -> bytes:
-            nonlocal consumed
-            line = stream.readline(self.max_header_bytes - consumed + 1)
-            consumed += len(line)
-            if not line or consumed > self.max_header_bytes or not line.endswith(b"\r\n"):
-                raise ProviderTransportError("Cabeçalhos HTTP ausentes, incompletos ou acima do limite.")
-            return line
-
-        status_line = read_header_line().decode("iso-8859-1").strip()
+    def _parse_response_headers(self, header_block: bytes) -> int:
+        lines = header_block.split(b"\r\n")
+        try:
+            status_line = lines[0].decode("iso-8859-1").strip()
+        except (IndexError, UnicodeDecodeError) as exc:
+            raise ProviderTransportError("Status line HTTP inválida.") from exc
         parts = status_line.split(" ", 2)
-        if (
-            len(parts) < 2
-            or parts[0] not in {"HTTP/1.0", "HTTP/1.1"}
-            or len(parts[1]) != 3
-            or not parts[1].isdigit()
-        ):
+        if (len(parts) < 2 or parts[0] not in {"HTTP/1.0", "HTTP/1.1"} or len(parts[1]) != 3 or not parts[1].isdigit()):
             raise ProviderTransportError("Status line HTTP inválida.")
         status_code = int(parts[1])
         if 300 <= status_code < 400:
             raise ProviderTransportError("Redirecionamentos HTTP são proibidos.")
         if not 200 <= status_code < 300:
             raise ProviderTransportError(f"O provedor respondeu com status HTTP {status_code}.")
-
         response_headers: dict[str, list[str]] = {}
-        while True:
-            line = read_header_line()
-            if line == b"\r\n":
-                break
-            if line[:1] in (b" ", b"\t") or b":" not in line:
+        for line in lines[1:]:
+            if not line or line[:1] in (b" ", b"\t") or b":" not in line:
                 raise ProviderTransportError("Cabeçalho HTTP malformado.")
-            name, value = line[:-2].split(b":", 1)
+            name, value = line.split(b":", 1)
             try:
                 decoded_name = name.decode("ascii", "strict")
             except UnicodeDecodeError as exc:
                 raise ProviderTransportError("Nome de cabeçalho HTTP não ASCII.") from exc
-            if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", decoded_name):
+            if not re.fullmatch(r"[!#$%&\`+.^_|~0-9A-Za-z-]+", decoded_name):
                 raise ProviderTransportError("Nome de cabeçalho HTTP inválido.")
             if any(byte < 32 and byte != 9 or byte == 127 for byte in value):
                 raise ProviderTransportError("Valor de cabeçalho HTTP contém caracteres de controle.")
             key = decoded_name.lower()
             response_headers.setdefault(key, []).append(value.decode("iso-8859-1").strip())
-
         if "transfer-encoding" in response_headers:
             raise ProviderTransportError("Transfer-Encoding não é aceito; Content-Length explícito é obrigatório.")
         lengths = response_headers.get("content-length", [])
@@ -241,15 +265,7 @@ class SafeProviderTransport:
         if len(content_types) != 1:
             raise ProviderTransportError("A resposta deve conter exatamente um Content-Type.")
         media_type = content_types[0].split(";", 1)[0].strip().lower()
-        if media_type != "application/json" and not (
-            media_type.startswith("application/") and media_type.endswith("+json")
-        ):
+        if media_type != "application/json" and not (media_type == "application/problem+json" or (media_type.startswith("application/") and media_type.endswith("+json"))):
             raise ProviderTransportError("O provedor não retornou um Content-Type JSON.")
-        body = stream.read(content_length)
-        if len(body) != content_length:
-            raise ProviderTransportError("Corpo HTTP truncado: Content-Length não foi atendido.")
-        try:
-            body.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ProviderTransportError("O corpo JSON deve estar codificado em UTF-8.") from exc
-        return body
+        return content_length
+
