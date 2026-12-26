@@ -57,6 +57,10 @@ jobs:
       - name: Audit frontend dependencies
         run: npm audit --json > npm-audit.json
         continue-on-error: true
+      - name: Print dependency audit summary
+        if: always()
+        run: |
+          node -e "const report = require('./npm-audit.json'); for (const [name, item] of Object.entries(report.vulnerabilities || {})) { console.log(JSON.stringify({ package: name, severity: item.severity, direct: item.isDirect, range: item.range, fixAvailable: item.fixAvailable, advisories: (item.via || []).filter(v => typeof v === 'object').map(v => ({ title: v.title, url: v.url, range: v.range })) })); } console.log('Totals:', JSON.stringify(report.metadata?.vulnerabilities || {}));"
       - name: Upload dependency audit report
         uses: actions/upload-artifact@v4
         if: always()
