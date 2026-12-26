@@ -56,6 +56,7 @@ npm run dev
 - OpenAPI: http://localhost:8000/docs
 - Liveness: http://localhost:8000/health
 - Readiness (inclui Redis): http://localhost:8000/ready
+- Métricas Prometheus (restrinja à rede interna): http://localhost:8000/metrics
 - Frontend: http://localhost:5173
 
 ## Verificações
@@ -76,8 +77,11 @@ npm audit --audit-level=moderate
 
 - O endpoint `/health` verifica apenas se o processo responde.
 - O endpoint `/ready` verifica se o Redis está acessível.
+- Logs HTTP estruturados em JSON incluem request ID, rota, status e duração; query strings, cabeçalhos e corpos não são registrados.
+- O endpoint `/metrics` expõe métricas Prometheus de contagem e duração HTTP; mantenha-o restrito à rede interna.
+- Detalhes operacionais: [Observabilidade](docs/operations/observability.md).
 - A dependência `get_provider_resilience` entrega a proteção Redis-backed aos módulos internos; sem lifespan/configuração, retorna 503.
 - O guard usa Redis compartilhado e falha fechado quando não consegue avaliar as políticas.
 - A aplicação não chama APIs financeiras externas. O MOCK permanece como única fonte de ingestão habilitada.
-- Egress/firewall, gestor de segredos, autenticação/autorização, observabilidade operacional e revisão externa continuam pendentes.
+- Egress/firewall, gestor de segredos, autenticação/autorização, tracing distribuído, exporters de infraestrutura e revisão externa continuam pendentes.
 - O projeto não está pronto para produção.
