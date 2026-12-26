@@ -56,6 +56,8 @@ class SafeProviderTransport:
         self.resolver = resolver
         self.connector = connector
         self.tls_context = tls_context or ssl.create_default_context()
+        if tls_context is None:
+            self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
         if isinstance(self.tls_context, ssl.SSLContext):
             if (
                 self.tls_context.verify_mode != ssl.CERT_REQUIRED
