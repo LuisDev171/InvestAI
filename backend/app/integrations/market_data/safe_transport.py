@@ -49,6 +49,10 @@ class SafeProviderTransport:
         max_response_bytes: int = 1_000_000,
         max_header_bytes: int = 16_384,
         resolver_timeout: float = 2.0,
+        _test_resolver: Callable | None = None,
+        _test_connector: Callable | None = None,
+        _test_tls_context: ssl.SSLContext | None = None,
+        _test_readiness_waiter: Callable | None = None,
     ) -> None:
         if connect_timeout <= 0 or read_timeout <= 0 or resolver_timeout <= 0:
             raise ValueError("Todos os timeouts devem ser positivos.")
@@ -60,8 +64,13 @@ class SafeProviderTransport:
         self.max_response_bytes = max_response_bytes
         self.max_header_bytes = max_header_bytes
         self.resolver_timeout = resolver_timeout
-        self.tls_context = ssl.create_default_context()
-        self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        # Private seams exist solely for deterministic unit/integration tests.
+        self._resolver = _test_resolver or socket.getaddrinfo
+        self._connector = _test_connector or socket.create_connection
+        self._readiness_waiter = _test_readiness_waiter or select.select
+        self.tls_context = _test_tls_context or ssl.create_default_context()
+        if _test_tls_context is None:
+            self.tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
         if isinstance(self.tls_context, ssl.SSLContext):
             if (
                 self.tls_context.verify_mode != ssl.CERT_REQUIRED
@@ -110,7 +119,7 @@ class SafeProviderTransport:
             tls_socket = None
             try:
                 # Connect to the literal validated IP: no DNS lookup occurs here.
-                raw_socket = socket.create_connection((address, endpoint.port), timeout=attempt_timeout)
+                raw_socket = self._connector((address, endpoint.port), timeout=attempt_timeout)
                 remaining = connection_deadline - time.monotonic()
                 if remaining <= 0:
                     raise ProviderTransportError("Prazo total de conexão HTTPS excedido.")
@@ -159,7 +168,7 @@ class SafeProviderTransport:
         def resolve() -> None:
             try:
                 result_queue.put((True, validate_provider_endpoint(
-                    base_url, allowed_hosts=self.allowed_hosts, resolver=socket.getaddrinfo
+                    base_url, allowed_hosts=self.allowed_hosts, resolver=self._resolver
                 )))
             except BaseException as exc:
                 result_queue.put((False, exc))
@@ -263,7 +272,7 @@ class SafeProviderTransport:
         if callable(pending) and pending() > 0:
             return sock.recv(max_bytes)
         try:
-            readable, _, _ = select.select([sock], [], [], remaining)
+            readable, _, _ = self._readiness_waiter([sock], [], [], remaining)
         except OSError as exc:
             raise ProviderTransportError("Falha ao aguardar dados HTTPS.") from exc
         if not readable or time.monotonic() >= deadline:
