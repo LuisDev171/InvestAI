@@ -45,12 +45,12 @@ Cada observação deverá carregar, quando aplicável, fonte, instante de coleta
 - Sem aconselhamento individualizado no escopo inicial.
 
 ## Evolução planejada
-1. Fundação e health check.
-2. Persistência e migrações.
-3. Autenticação e autorização.
-4. Catálogo e proveniência de dados.
-5. Motor de simulação com testes de referência.
-6. Métricas de risco e comparador.
-7. Carteiras e relatórios.
-8. Assistente fundamentado em dados.
-9. Observabilidade, segurança e deploy.
+1. Fundação, persistência e migrações — implementadas.
+2. Catálogo inicial de ativos — implementado, ainda sem autenticação.
+3. Registro de provedores e ingestão rastreável de dados financeiros.
+4. Autenticação, autorização e isolamento por usuário antes de qualquer exposição pública.
+5. Histórico de preços e métricas de qualidade dos dados.
+6. Motor de simulação com testes de referência.
+7. Métricas de risco e comparador explicável.
+8. Carteiras, relatórios e assistente educativo fundamentado em dados.
+9. Observabilidade, hardening, backups e deploy.
