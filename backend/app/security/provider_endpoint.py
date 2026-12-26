@@ -87,6 +87,8 @@ def validate_provider_endpoint(
             raise ProviderEndpointError("O hostname resolveu para um endereço que não é globalmente roteável.")
         canonical = str(address)
         if canonical not in addresses:
+            if len(addresses) >= 16:
+                raise ProviderEndpointError("O hostname retornou mais de 16 endereços DNS; resolução recusada.")
             addresses.append(canonical)
     if not addresses:
         raise ProviderEndpointError("O hostname não possui endereços DNS válidos.")
