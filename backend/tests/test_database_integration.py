@@ -116,6 +116,7 @@ def test_market_quote_migration_and_api_on_postgres() -> None:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
     try:
         with TestClient(app) as client:
             source_response = client.post("/api/v1/data-sources", json={"name": source_name, "provider_type": "MOCK"})
@@ -130,6 +131,7 @@ def test_market_quote_migration_and_api_on_postgres() -> None:
             assert quote_response.json()["value"] == "987.1234567890"
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         with SessionLocal() as db:
             if quote_id is not None:
                 db.execute(delete(MarketQuote).where(MarketQuote.id == quote_id))
