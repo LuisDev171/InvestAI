@@ -1,5 +1,11 @@
 """Tests for pinned-IP provider transport; all network behavior is faked."""
 import io
+import shutil
+import socketserver
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
 import json
 import socket
 import ssl
@@ -234,3 +240,112 @@ def test_rejects_private_dns_before_connecting():
     transport, *_ = make_transport(http_response("{}"), addresses=("127.0.0.1",))
     with pytest.raises(ProviderTransportError, match="globalmente roteável"):
         transport.get_json("https://api.provider.example", "/data")
+
+
+
+def _start_controlled_https_server(cert_path, key_path, response):
+    listener = socketserver.TCPServer(("127.0.0.1", 0), None)
+    listener.timeout = 3
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(str(cert_path), str(key_path))
+    observed = {"sni": [], "request": [], "errors": []}
+
+    def capture_sni(_ssl_socket, server_name, _context):
+        observed["sni"].append(server_name)
+
+    server_context.set_servername_callback(capture_sni)
+
+    def serve():
+        try:
+            raw, _ = listener.accept()
+            with raw:
+                with server_context.wrap_socket(raw, server_side=True) as secure:
+                    observed["request"].append(secure.recv(4096))
+                    secure.sendall(response)
+        except Exception as exc:
+            observed["errors"].append(exc)
+        finally:
+            listener.server_close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return listener.server_address[1], thread, observed
+
+
+def _create_test_certificate(directory):
+    openssl = shutil.which("openssl")
+    if not openssl:
+        pytest.skip("OpenSSL CLI is required for the controlled HTTPS integration test.")
+    cert_path = Path(directory) / "server.crt"
+    key_path = Path(directory) / "server.key"
+    subprocess.run(
+        [
+            openssl, "req", "-x509", "-newkey", "rsa:2048",
+            "-keyout", str(key_path), "-out", str(cert_path),
+            "-days", "2", "-nodes", "-subj", "/CN=api.provider.example",
+            "-addext", "subjectAltName=DNS:api.provider.example",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return cert_path, key_path
+
+
+def test_real_tls_handshake_with_controlled_local_https_server():
+    response = http_response('{"symbol":"TLS","price":42.0}')
+    with tempfile.TemporaryDirectory() as directory:
+        cert_path, key_path = _create_test_certificate(directory)
+        port, thread, observed = _start_controlled_https_server(cert_path, key_path, response)
+        client_context = ssl.create_default_context(cafile=str(cert_path))
+
+        def pinned_test_connector(validated_address, timeout):
+            assert validated_address == ("8.8.8.8", 443)
+            # Test-only bridge: the preflight sees a public test IP, while this
+            # connector maps it to the loopback TLS fixture without public egress.
+            return socket.create_connection(("127.0.0.1", port), timeout=timeout)
+
+        transport = SafeProviderTransport(
+            allowed_hosts={"api.provider.example"},
+            resolver=dns_for("8.8.8.8"),
+            connector=pinned_test_connector,
+            tls_context=client_context,
+        )
+        result = transport.get_json(
+            "https://api.provider.example",
+            "/health",
+            response_model=QuotePayload,
+        )
+        thread.join(timeout=3)
+
+        assert result.symbol == "TLS"
+        assert result.price == 42.0
+        assert not thread.is_alive()
+        assert observed["sni"] == ["api.provider.example"]
+        assert b"Host: api.provider.example\\r\\n" in observed["request"][0]
+        assert b"GET /health HTTP/1.1\\r\\n" in observed["request"][0]
+
+
+def test_real_tls_handshake_rejects_hostname_mismatch():
+    with tempfile.TemporaryDirectory() as directory:
+        cert_path, key_path = _create_test_certificate(directory)
+        port, thread, observed = _start_controlled_https_server(
+            cert_path, key_path, http_response("{}")
+        )
+        client_context = ssl.create_default_context(cafile=str(cert_path))
+
+        def pinned_test_connector(validated_address, timeout):
+            assert validated_address == ("8.8.8.8", 443)
+            return socket.create_connection(("127.0.0.1", port), timeout=timeout)
+
+        transport = SafeProviderTransport(
+            allowed_hosts={"wrong.provider.example"},
+            resolver=dns_for("8.8.8.8"),
+            connector=pinned_test_connector,
+            tls_context=client_context,
+        )
+        with pytest.raises(ProviderTransportError, match="conexão HTTPS segura"):
+            transport.get_json("https://wrong.provider.example", "/health")
+        thread.join(timeout=3)
+        assert observed["sni"] == ["wrong.provider.example"]
