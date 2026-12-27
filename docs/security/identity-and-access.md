@@ -28,4 +28,4 @@ LIMITACOES ANTES DE PRODUCAO
 - Restringir /metrics a rede interna ou autenticar no proxy.
 - Revisao externa, gestao de segredos e HTTPS/CORS em implantacao.
 
-Esta e uma camada inicial de identidade e RBAC, nao certificacao de seguranca nem autorizacao para producao financeira.
+A API aplica limites Redis fail-closed nos endpoints de cadastro, login e refresh. Indisponibilidade do Redis bloqueia a autenticação com 503; excesso retorna 429 com Retry-After.\n\nEsta e uma camada inicial de identidade e RBAC, nao certificacao de seguranca nem autorizacao para producao financeira.
