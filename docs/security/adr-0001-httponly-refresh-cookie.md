@@ -47,6 +47,6 @@ A frontend-only storage change is insufficient: cookie transport changes browser
 
 ## Operational constraints
 
-- Do not claim this makes the application production-ready. Production still requires a same-site HTTPS deployment, strong managed secrets, security monitoring, backups, deployment/rollback procedures, and independent review.
+- Do not claim this makes the application production-ready. Production still requires the documented same-origin HTTPS reverse-proxy deployment, strong managed secrets, security monitoring, backups, deployment/rollback procedures, and independent review.
 - No schema change is expected if the existing refresh-session table remains sufficient; do not add token plaintext to the database.
 - The existing 30-day refresh expiry and 15-minute access-token lifetime remain unchanged in this migration.
