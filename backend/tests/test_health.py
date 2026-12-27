@@ -6,7 +6,9 @@ from fastapi.testclient import TestClient
 from redis import Redis
 import pytest
 
-from types import SimpleNamespace\nfrom app.api.dependencies.auth import get_current_user\nfrom app.main import app
+from types import SimpleNamespace
+from app.api.dependencies.auth import get_current_user
+from app.main import app
 from app.security.provider_resilience import RedisProviderResilience
 
 client = TestClient(app)
