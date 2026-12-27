@@ -44,7 +44,7 @@ def _cookie_options() -> dict:
 def _set_session_cookies(response: Response, refresh_token: str, session_id: str) -> None:
     options = _cookie_options()
     response.set_cookie(_refresh_cookie_name(), refresh_token, **options)
-    response.set_cookie(_CSRF_COOKIE, issue_csrf_token(session_id),
+    response.set_cookie(_CSRF_COOKIE, issue_csrf_token(session_id, refresh_token),
                         httponly=False, secure=options["secure"], samesite="lax",
                         path="/", max_age=options["max_age"])
 
@@ -148,7 +148,7 @@ def refresh(request: Request, response: Response, db: Annotated[Session, Depends
         AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
     if session is None:
         return _cleared_error(401, "Token de renovação inválido ou já utilizado.")
-    if not verify_csrf_token(csrf_cookie, session.id):
+    if not verify_csrf_token(csrf_cookie, session.id, refresh_token):
         _clear_session_cookies(response)
         raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
     expiry = session.expires_at
