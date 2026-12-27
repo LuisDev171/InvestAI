@@ -47,8 +47,8 @@ docker compose --profile backup up -d
 - O primeiro backup é executado assim que o PostgreSQL fica saudável; os seguintes usam `BACKUP_INTERVAL_SECONDS` (padrão: 86400 segundos).
 - `BACKUP_RETENTION_DAYS` controla a retenção local (padrão: 14 dias).
 - Os arquivos usam formato custom do `pg_dump`, permissões restritas e checksum SHA-256.
-- Os backups ficam no volume Docker `investai_postgres_backups`; o volume não é cópia externa nem proteção contra perda do host.
-- Falhas de backup são registradas sem imprimir credenciais e o serviço tenta novamente no próximo intervalo.
+- Os backups ficam no volume Docker `investai_postgres_backups`; esse volume não é cópia externa nem proteção contra perda do host.
+- Falhas são registradas sem imprimir credenciais e o serviço tenta novamente no próximo intervalo.
 
 Para inspecionar o volume local:
 
@@ -60,56 +60,18 @@ Para staging real, exporte os arquivos para armazenamento externo com criptograf
 
 ## Restauração controlada
 
-A restauração usa um banco de destino explícito, valida o checksum e a estrutura do arquivo antes de executar `pg_restore`. A opção `--clean --if-exists` substitui objetos existentes no banco de destino; portanto, use um banco isolado e confirme o destino antes de executar.
-
-Exemplo para restaurar em um banco previamente criado chamado `investai_restore_check`:
-
-```bash
-docker compose exec postgres createdb -U "$POSTGRES_USER" investai_restore_check
-docker run --rm \
-  --network investai_data \
-  -e PGHOST=postgres -e PGUSER="$POSTGRES_USER" \
-  -e PGPASSWORD="$POSTGRES_PASSWORD" \
-  -e RESTORE_CONFIRM=YES \
-  -e RESTORE_TARGET_DATABASE=investai_restore_check \
-  -e BACKUP_FILE=/backups/ARQUIVO.dump \
-  -v investai_postgres_backups:/backups:ro \
-  -v "$PWD/scripts:/opt/investai/scripts:ro" \
-  postgres:16-alpine sh /opt/investai/scripts/restore_postgres.sh
-```
-
-O nome real da rede Docker pode variar por projeto Compose; confirme-o com `docker network ls`. Depois da restauração, valide a revisão Alembic, contagens/integridade esperadas e jornadas funcionais antes de liberar tráfego. Nunca restaure sobre o banco ativo como primeiro teste.
-
-
-## Backup automatizado do PostgreSQL (perfil local)
-
-O serviço `postgres-backup` é opt-in e não inicia junto do stack padrão. Para habilitá-lo:
-
-```bash
-docker compose --profile backup up -d
-```
-
-- O primeiro backup é executado assim que o PostgreSQL fica saudável; os seguintes usam `BACKUP_INTERVAL_SECONDS` (padrão: 86400 segundos).
-- `BACKUP_RETENTION_DAYS` controla a retenção local (padrão: 14 dias).
-- Os arquivos usam formato custom do `pg_dump`, permissões restritas e checksum SHA-256.
-- Os backups ficam no volume Docker `investai_postgres_backups`; esse volume não é cópia externa nem proteção contra perda do host.
-- Falhas são registradas sem imprimir credenciais e o serviço tenta novamente no próximo intervalo.
-
-Para staging real, exporte os arquivos para armazenamento externo com criptografia em trânsito e repouso, controle de acesso separado, retenção definida e monitoramento de falha/idade do último backup. Não considere o volume local como estratégia de disaster recovery.
-
-## Restauração controlada
-
 A restauração exige um banco de destino explícito, valida o checksum e a estrutura do arquivo antes de executar `pg_restore`. A opção `--clean --if-exists` substitui objetos existentes no banco de destino; use um banco isolado e confirme o destino antes de executar.
 
+Crie o banco de destino previamente e defina `PGHOST`, `PGUSER` e `PGPASSWORD` para o servidor de teste. Em seguida, execute:
+
 ```bash
-# Exemplo: defina as variáveis PGHOST, PGUSER e PGPASSWORD no ambiente.
 RESTORE_CONFIRM=YES \
 RESTORE_TARGET_DATABASE=investai_restore_check \
 BACKUP_FILE=/backups/ARQUIVO.dump \
 sh scripts/restore_postgres.sh
 ```
 
-Crie o banco de destino previamente. Depois da restauração, valide a revisão Alembic, contagens/integridade esperadas e jornadas funcionais antes de liberar tráfego. Nunca restaure sobre o banco ativo como primeiro teste.
+Depois da restauração, valide a revisão Alembic, contagens/integridade esperadas e jornadas funcionais antes de liberar tráfego. Nunca restaure sobre o banco ativo como primeiro teste.
 
 ## Construir imagens separadamente
 
