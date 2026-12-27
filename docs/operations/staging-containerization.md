@@ -31,7 +31,7 @@ Não use os valores de exemplo de `.env.example`. Não inclua segredos em argume
 
 Publique a imagem web atrás de HTTPS e configure `VITE_API_BASE_URL` no build para a URL HTTPS da API, incluindo `/api/v1`. O Nginx atende na porta 8080, serve rotas SPA e fornece verificações básicas de segurança e health check.
 
-A configuração inclui cabeçalhos de segurança iniciais, mas não define CSP. A política CSP deve ser elaborada e testada separadamente para evitar quebrar os recursos legítimos do frontend. TLS deve terminar em um proxy/ingress gerenciado e confiável.
+A imagem web usa a distribuição Nginx unprivileged e executa sem root. O build exige `VITE_API_BASE_URL` explícita para impedir que uma imagem de homologação seja criada apontando silenciosamente para localhost. A configuração repete os cabeçalhos de segurança nas localizações com políticas de cache, preservando-os após a substituição de cabeçalhos do Nginx. Ainda assim, não define CSP. A política CSP deve ser elaborada e testada separadamente para evitar quebrar os recursos legítimos do frontend. TLS deve terminar em um proxy/ingress gerenciado e confiável.
 
 ## Dependências e rede
 
@@ -53,4 +53,4 @@ A configuração inclui cabeçalhos de segurança iniciais, mas não define CSP.
 
 ## Limitações conhecidas
 
-A CI valida build de imagens, mas isso não equivale a executar um ambiente completo. Ainda é necessário escolher o provedor, provisionar PostgreSQL/Redis isolados, configurar secrets, DNS/TLS, políticas de rede e executar testes de navegador em staging. Nenhuma implantação pública é feita por este marco.
+A CI constrói as imagens, inicia os dois contêineres, verifica endpoints HTTP, confere o bundle SPA e valida que ambos os processos executam com UID diferente de zero. Isso não equivale a executar um ambiente completo. Ainda é necessário escolher o provedor, provisionar PostgreSQL/Redis isolados, configurar secrets, DNS/TLS, políticas de rede e executar testes de navegador em staging. Nenhuma implantação pública é feita por este marco.
