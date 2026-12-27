@@ -223,6 +223,19 @@ jobs:
         run: docker build --pull --build-arg VITE_API_BASE_URL=/api/v1 -t investai-web:ci ./frontend
       - name: Validate optional same-origin Compose profile
         run: docker compose --profile application config --quiet
+      - name: Validate staging Compose fails closed and accepts injected test secrets
+        run: |
+          set -eu
+          if docker compose -f docker-compose.yml -f docker-compose.staging.yml --profile application config --quiet >/dev/null 2>&1; then
+            echo "Staging Compose unexpectedly accepted missing secrets." >&2
+            exit 1
+          fi
+          POSTGRES_DB=investai POSTGRES_USER=investai POSTGRES_PASSWORD=ci-staging-db-password \
+          DATABASE_URL=postgresql+psycopg://investai:ci-staging-db-password@postgres:5432/investai \
+          REDIS_URL=redis://redis:6379/0 \
+          AUTH_SECRET_KEY=ci-staging-signing-secret-with-more-than-32-bytes \
+          CORS_ORIGINS=https://staging.example.com \
+            docker compose -f docker-compose.yml -f docker-compose.staging.yml --profile application config --quiet
       - name: Verify runtime images as non-root and smoke test HTTP
         run: |
           set -eu
