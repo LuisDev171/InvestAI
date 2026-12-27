@@ -231,14 +231,14 @@ def test_refresh_rejects_missing_or_mismatched_csrf_and_untrusted_origin(client)
     created = register(client)
     csrf = created.cookies.get("investai_csrf")
     assert csrf
-    missing = client.post("/api/v1/auth/refresh", headers={
-        "Origin": "http://localhost:5173"
-    })
-    assert missing.status_code == 401
     mismatch = client.post("/api/v1/auth/refresh", headers={
         "Origin": "http://localhost:5173", "X-CSRF-Token": "wrong-token"
     })
     assert mismatch.status_code == 403
+    missing = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "http://localhost:5173"
+    })
+    assert missing.status_code == 401
     untrusted = client.post("/api/v1/auth/refresh", headers={
         "Origin": "https://untrusted.example", "X-CSRF-Token": csrf
     })
