@@ -25,7 +25,7 @@ LIMITACOES ANTES DE PRODUCAO
 - Confirmacao de e-mail, recuperacao/alteracao de senha e MFA para administradores.
 - Expiracao/revogacao em massa e limpeza de sessoes expiradas.
 - Recursos privados (carteiras, posicoes, watchlists, relatorios) ainda nao existem nesta base. Ao cria-los, user_id deve ser obrigatorio e toda consulta deve ser escopada pelo usuario autenticado.
-- Restringir /metrics a rede interna ou autenticar no proxy.
+- Manter /metrics atrás de proxy/rede interna mesmo exigindo papel ADMIN, e configurar o scraper com credencial protegida.
 - Revisao externa, gestao de segredos e HTTPS/CORS em implantacao.
 
 A API aplica limites Redis fail-closed nos endpoints de cadastro, login e refresh. Indisponibilidade do Redis bloqueia a autenticação com 503; excesso retorna 429 com Retry-After.\n\nEsta e uma camada inicial de identidade e RBAC, nao certificacao de seguranca nem autorizacao para producao financeira.
