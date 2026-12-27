@@ -9,6 +9,7 @@ from app.core.observability import ObservabilityMiddleware
 from app.modules.assets.routes import router as assets_router
 from app.modules.data_sources.routes import router as data_sources_router
 from app.modules.market_data.routes import router as market_data_router
+from app.modules.portfolios.routes import router as portfolios_router
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.app_debug,
               description="API da plataforma InvestAI para análise e simulação financeira.",
@@ -20,3 +21,4 @@ app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(assets_router, prefix=settings.api_v1_prefix)
 app.include_router(data_sources_router, prefix=settings.api_v1_prefix)
 app.include_router(market_data_router, prefix=settings.api_v1_prefix)
+app.include_router(portfolios_router, prefix=settings.api_v1_prefix)
