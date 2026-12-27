@@ -35,6 +35,38 @@ services:
       timeout: 5s
       retries: 5
 
+  postgres-backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-investai}
+      PGUSER: ${POSTGRES_USER:-investai}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    volumes:
+      - ./scripts:/opt/investai/scripts:ro
+      - investai_postgres_backups:/backups
+    networks:
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if ! /opt/investai/scripts/backup_postgres.sh; then
+            echo "PostgreSQL backup failed; next scheduled attempt will retry." >&2
+          fi
+          sleep "$${BACKUP_INTERVAL_SECONDS:-86400}"
+        done
+
   api:
     profiles: ["application"]
     build:
@@ -93,3 +125,4 @@ networks:
 volumes:
   investai_postgres_data:
   investai_redis_data:
+  investai_postgres_backups:
