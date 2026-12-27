@@ -59,7 +59,7 @@ def main() -> int:
         parser.errors.append("Meta description ausente.")
     if "Content-Security-Policy" not in source:
         parser.errors.append("Política CSP via meta ausente.")
-    if re.search(r"https?://(?:localhost|127\\.0\\.0\\.1)", source, re.I):
+    if re.search(r"https?://(?:localhost|127\.0\.0\.1)", source, re.I):
         parser.errors.append("Referência a endpoint local encontrada.")
     if re.search(r"(?:/api/v1|VITE_API_BASE_URL)", source, re.I):
         parser.errors.append("A vitrine não deve apontar para a API da aplicação.")
