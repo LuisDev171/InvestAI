@@ -31,6 +31,15 @@ def main() -> None:
         page.get_by_label("Senha").fill(PASSWORD)
         page.get_by_role("button", name="Criar conta").click()
         expect(page.get_by_role("heading", name="Seu panorama financeiro")).to_be_visible()
+        # Refresh credentials are HttpOnly cookies, never browser storage.
+        assert page.evaluate("sessionStorage.getItem('investai.refresh_token')") is None
+        assert page.evaluate("localStorage.getItem('investai.refresh_token')") is None
+        assert "investai_csrf=" in page.evaluate("document.cookie")
+        auth_cookies = page.context.cookies()
+        refresh_cookie = next(cookie for cookie in auth_cookies if cookie["name"] == "investai_refresh")
+        assert refresh_cookie["httpOnly"] is True
+        assert refresh_cookie["sameSite"] == "Lax"
+        assert refresh_cookie["path"] == "/api/v1/auth"
 
         page.get_by_role("button", name="Minhas carteiras").click()
         page.get_by_role("button", name="Nova carteira").click()
@@ -72,6 +81,8 @@ def main() -> None:
         # Reload exercises refresh-token restoration and /auth/me.
         page.reload(wait_until="networkidle")
         expect(page.get_by_role("heading", name="Seu panorama financeiro")).to_be_visible()
+        assert page.evaluate("sessionStorage.getItem('investai.refresh_token')") is None
+        assert page.evaluate("localStorage.getItem('investai.refresh_token')") is None
         expect(page.get_by_text("Conta Primária E2E")).to_be_visible()
 
         # Logout revokes the session and returns to the login screen.
