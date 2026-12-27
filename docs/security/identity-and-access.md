@@ -21,7 +21,7 @@ BOOTSTRAP ADMINISTRATIVO
 O cadastro publico nao cria administradores. Promova a primeira conta por processo controlado e auditado de provisionamento no banco, alterando somente users.role apos confirmar a identidade do operador. Nao exponha isso como endpoint publico nem armazene credenciais no repositorio.
 
 LIMITACOES ANTES DE PRODUCAO
-- Rate limiting distribuido para cadastro/login/refresh e protecao contra credential stuffing.
+- Monitorar e ajustar os limites Redis por ambiente; adicionar detecção adaptativa de credential stuffing. Limites: cadastro 5/h por identidade e 30/h por IP; login 10/min por identidade e 60/min por IP; refresh 30/min por token e 120/min por IP.
 - Confirmacao de e-mail, recuperacao/alteracao de senha e MFA para administradores.
 - Expiracao/revogacao em massa e limpeza de sessoes expiradas.
 - Recursos privados (carteiras, posicoes, watchlists, relatorios) ainda nao existem nesta base. Ao cria-los, user_id deve ser obrigatorio e toda consulta deve ser escopada pelo usuario autenticado.
