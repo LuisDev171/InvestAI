@@ -14,11 +14,17 @@ The policy:
 
 The policy is repeated in Nginx locations that set their own `add_header` directives because Nginx does not inherit parent `add_header` values when a child location defines any of its own.
 
-## Session storage and XSS
+## Refresh-cookie session transport
 
-The access token is held in JavaScript memory. The rotating refresh token is currently stored in `sessionStorage` to support session restoration after a page reload within the same tab. Any script that executes in the origin can read it; CSP reduces the attack surface but does not make browser storage safe against a successful same-origin script injection.
+The browser no longer receives the refresh token in JSON or stores it in `sessionStorage` / `localStorage`. The short-lived access token remains in JavaScript memory. The opaque rotating refresh token is issued only as a host-only cookie with `HttpOnly`, `SameSite=Lax`, and a restricted `Path=/api/v1/auth`.
 
-A stronger future design is a Secure, HttpOnly, SameSite refresh cookie with a deliberate CSRF strategy and matching backend/CORS changes. That migration must be designed and tested end-to-end rather than changing storage on the frontend alone.
+In production, `REFRESH_COOKIE_SECURE=true` is mandatory and the cookie uses the `__Secure-` prefix. Local HTTP development and CI explicitly use `REFRESH_COOKIE_SECURE=false` and a development-only cookie name; this setting is rejected when `APP_ENV=production`. No `Domain` attribute is set.
+
+A separate readable CSRF cookie is scoped to `Path=/` so the SPA can echo its value in `X-CSRF-Token`. The token is HMAC-signed with a domain-separated key and bound to the server-side session ID. The API checks cookie/header equality in constant time, verifies the signature, and requires an exact configured `Origin` for refresh. The CSRF cookie does not contain the refresh credential.
+
+Credentialed CORS is enabled only for the explicit configured origin allowlist; wildcard origins are not permitted. The frontend sends credentials only for login, registration, refresh, and logout. The refresh cookie remains same-site only; production must deploy the SPA and API under the same site over HTTPS. Do not relax to `SameSite=None` to compensate for a cross-site deployment.
+
+HttpOnly prevents JavaScript from reading the refresh credential, but it does not prevent an XSS payload from performing authenticated actions through the victim's browser. CSP remains defense in depth, not a substitute for output safety and dependency review.
 
 ## Current review observations
 
