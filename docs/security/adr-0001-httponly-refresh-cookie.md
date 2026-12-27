@@ -26,7 +26,7 @@ A frontend-only storage change is insufficient: cookie transport changes browser
    - Rotate the CSRF token whenever the refresh token rotates. Clear both cookies on logout and invalid/expired refresh.
 5. Enable credentialed CORS only for the existing explicit origin allowlist. Never use wildcard origins with credentials. Continue allowing Authorization and Content-Type; add X-CSRF-Token.
 6. Keep API requests using bearer access tokens. Only login, registration, refresh, and logout use credentialed fetch where needed. Do not attach cookies to unrelated paths.
-7. Use a same-site deployment topology for the browser application and API. Cross-site cookie deployment is not supported by this decision; do not silently weaken SameSite to None.
+7. Use a same-origin deployment topology for the browser application and API in production (serve the API below the application host through a reverse proxy). This is required because the frontend reads the non-HttpOnly CSRF cookie. Local development may use different ports on the same hostname with the explicit CORS allowlist. Cross-origin subdomain deployments are not supported by this decision unless the CSRF transport is redesigned; do not broaden cookie Domain or silently weaken SameSite to None.
 
 ## Required behavior and compatibility
 
