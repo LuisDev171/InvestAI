@@ -3,7 +3,7 @@ from datetime import timedelta
 from typing import Annotated
 from uuid import uuid4
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +13,7 @@ from app.database.session import get_db
 from app.models.auth_session import AuthSession
 from app.models.user import User
 from app.modules.auth.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenPair, UserRead
+from app.security.auth_rate_limit import enforce_auth_rate_limit
 from app.security.passwords import hash_password, verify_password, password_needs_rehash
 from app.security.tokens import create_access_token, decode_access_token, new_refresh_token, token_digest, utcnow, REFRESH_DAYS
 
@@ -43,8 +44,9 @@ def _issue(db: Session, user: User, session_id: str | None = None,
                      refresh_token=refresh, user=user)
 
 @router.post("/register", response_model=TokenPair, status_code=201)
-def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
+def register(payload: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
+    enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600)
     user = User(email=email, display_name=payload.display_name.strip(),
                 password_hash=hash_password(payload.password), role="USER", is_active=True)
     db.add(user)
@@ -56,8 +58,9 @@ def register(payload: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
         raise HTTPException(status_code=409, detail="Não foi possível criar a conta com esses dados.") from exc
 
 @router.post("/login", response_model=TokenPair)
-def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]):
+def login(payload: LoginRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
+    enforce_auth_rate_limit(request, action="login", identity=email, limit=10, window_seconds=60)
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
@@ -67,9 +70,10 @@ def login(payload: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     return _issue(db, user)
 
 @router.post("/refresh", response_model=TokenPair)
-def refresh(payload: RefreshRequest, db: Annotated[Session, Depends(get_db)]):
-    now = utcnow()
+def refresh(payload: RefreshRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     old_hash = token_digest(payload.refresh_token)
+    enforce_auth_rate_limit(request, action="refresh", identity=old_hash, limit=30, window_seconds=60)
+    now = utcnow()
     session = db.scalar(select(AuthSession).where(
         AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
     if session is None:
