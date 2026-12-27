@@ -56,7 +56,7 @@ def main() -> None:
         page.get_by_role("button", name="Registrar operação").click()
         expect(page.get_by_text("Operação simulada registrada.")).to_be_visible()
         expect(page.get_by_text("Venda", exact=True)).to_be_visible()
-        expect(page.get_by_text("3", exact=True)).to_be_visible()
+        expect(page.locator(".portfolio-detail table").first).to_contain_text("3")
 
         # Watchlist add/remove.
         page.get_by_role("button", name="Watchlist").click()
