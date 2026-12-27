@@ -2,7 +2,7 @@
 
 Este marco adiciona imagens reproduzíveis para API e frontend e um perfil Compose opcional que serve a SPA e a API pelo mesmo host. Ele **não publica** o InvestAI, não provisiona infraestrutura gerenciada e não configura TLS público.
 
-## Modelo de tráfego
+## Modelo de tráfego e confiança no proxy
 
 No perfil `application`, o navegador acessa apenas `http://localhost:8080` no ambiente local:
 
@@ -10,9 +10,15 @@ No perfil `application`, o navegador acessa apenas `http://localhost:8080` no am
 - o caminho completo é preservado, por exemplo `/api/v1/auth/refresh`;
 - o backend não publica uma porta no host;
 - o bundle Vite usa `VITE_API_BASE_URL=/api/v1`, e a CSP usa somente `connect-src 'self'`;
-- cookies permanecem host-only, sem atributo `Domain`.
+- cookies permanecem host-only, sem atributo `Domain`;
+- PostgreSQL e Redis ficam em uma rede de dados separada;
+- somente o Nginx recebe endereço estático na rede de proxy, e o Uvicorn confia nesse endereço específico para interpretar `X-Forwarded-For`.
 
-O HTTP e `REFRESH_COOKIE_SECURE=false` deste perfil são exclusivamente para desenvolvimento local. **Não use este perfil como configuração de produção.** Em produção, TLS deve terminar em um ingress/proxy confiável antes do Nginx, o backend deve receber configuração de produção com `REFRESH_COOKIE_SECURE=true`, e o navegador deve acessar exclusivamente HTTPS. A terminação TLS e os cabeçalhos de proxy confiáveis ainda precisam ser configurados e testados no ambiente escolhido.
+O perfil Compose reserva `172.30.250.0/29` para a rede interna de proxy: Nginx usa `172.30.250.2` e API usa `172.30.250.3`. O backend define `FORWARDED_ALLOW_IPS=172.30.250.2`; não use `*`. O IP do cliente é então obtido do cabeçalho encaminhado somente quando a conexão imediata vem do Nginx confiável.
+
+O HTTP e `REFRESH_COOKIE_SECURE=false` deste perfil são exclusivamente para desenvolvimento local. **Não use este perfil como configuração de produção.** Em produção, TLS deve terminar em um ingress/proxy confiável antes do Nginx, o backend deve receber configuração de produção com `REFRESH_COOKIE_SECURE=true`, e o navegador deve acessar exclusivamente HTTPS.
+
+Em uma implantação com mais de um proxy, `FORWARDED_ALLOW_IPS` precisa listar somente os endereços/CIDRs reais de todos os saltos de proxy confiáveis na cadeia, incluindo o proxy imediatamente anterior ao Uvicorn. Nunca confie em toda a rede ou use `*` quando clientes não confiáveis puderem alcançar a API. O ingress deve sobrescrever/normalizar os cabeçalhos encaminhados recebidos da internet, e o Nginx deve preservar a cadeia de forma controlada. Revise a topologia real antes de definir essa allowlist.
 
 ## Executar o stack local integrado
 
@@ -61,13 +67,14 @@ O arquivo `.env` deve ficar fora do controle de versão. Não use os valores de 
 
 1. Construir as duas imagens e verificar que os processos não executam como root.
 2. Verificar o proxy Nginx com caminho `/api/v1` e ausência de exposição da porta da API.
-3. Aplicar migrações em banco isolado e verificar `/health` e `/ready`.
-4. Testar cadastro, login, renovação, logout e isolamento entre usuários no mesmo host.
-5. Verificar cookies HttpOnly/Secure no ambiente HTTPS controlado, CSRF e Origin.
-6. Verificar CSP `connect-src 'self'`, cabeçalhos, logs sem segredos e acesso restrito a métricas.
-7. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
-8. Documentar rollback da aplicação e restauração do banco.
+3. Confirmar que apenas o endereço do Nginx é confiável para cabeçalhos encaminhados e que clientes não confiáveis não podem falsificar IP.
+4. Aplicar migrações em banco isolado e verificar `/health` e `/ready`.
+5. Testar cadastro, login, renovação, logout e isolamento entre usuários no mesmo host.
+6. Verificar cookies HttpOnly/Secure no ambiente HTTPS controlado, CSRF e Origin.
+7. Verificar CSP `connect-src 'self'`, cabeçalhos, logs sem segredos e acesso restrito a métricas.
+8. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
+9. Documentar rollback da aplicação e restauração do banco.
 
 ## Limitações conhecidas
 
-A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Isso não equivale a um staging completo. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
+A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Os testes de proxy verificam a confiança em cabeçalhos encaminhados. Isso não equivale a um staging completo. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
