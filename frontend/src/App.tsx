@@ -94,7 +94,11 @@ function App() {
       const [portfolios, watchlist, assets] = await Promise.all([api.portfolios(), api.watchlist(), api.assets()]);
       const selected = preferred === null ? (portfolios.find(p=>p.is_active)?.id ?? null) : preferred ?? data.selected ?? portfolios.find(p=>p.is_active)?.id ?? portfolios[0]?.id ?? null;
       const portfolio = portfolios.find(p=>p.id===selected);
-      const [positions, transactions] = portfolio ? await Promise.all([api.positions(portfolio.id), api.transactions(portfolio.id)]) : [[], []];
+      let positions: Position[] = [];
+      let transactions: Transaction[] = [];
+      if (portfolio) {
+        [positions, transactions] = await Promise.all([api.positions(portfolio.id), api.transactions(portfolio.id)]);
+      }
       setData({ portfolios, watchlist, assets: assets.items, selected: portfolio?.id ?? null, positions, transactions });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao carregar seus dados.");
