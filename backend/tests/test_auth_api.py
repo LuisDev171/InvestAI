@@ -134,3 +134,33 @@ def test_database_role_overrides_token_role_claim(client):
         "asset_class": "TEST", "market": "CI", "currency": "BRL"
     })
     assert response.status_code == 403
+
+def test_regular_user_cannot_write_sources_or_market_data(client):
+    account = register(client).json()
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    source = {"name": "Blocked source", "provider_type": "MOCK"}
+    assert client.post("/api/v1/data-sources", headers=headers, json=source).status_code == 403
+    assert client.patch("/api/v1/data-sources/1", headers=headers,
+                        json={"name": "Blocked update"}).status_code == 403
+    assert client.delete("/api/v1/data-sources/1", headers=headers).status_code == 403
+    quote = {"asset_id": 1, "data_source_id": 1, "reference_date": "2026-12-25",
+             "value": "10.00", "currency": "BRL", "unit": "PRICE", "frequency": "DAILY"}
+    assert client.post("/api/v1/market-data/quotes", headers=headers, json=quote).status_code == 403
+    ingestion = {"asset_id": 1, "data_source_id": 1, "symbol": "TEST",
+                 "start_date": "2026-12-20", "end_date": "2026-12-25"}
+    assert client.post("/api/v1/market-data/ingestions/mock",
+                       headers=headers, json=ingestion).status_code == 403
+
+def test_each_user_receives_only_own_profile(client):
+    first = register(client, "first-user@example.com").json()
+    second = register(client, "second-user@example.com").json()
+    first_profile = client.get("/api/v1/auth/me", headers={
+        "Authorization": f"Bearer {first['access_token']}"
+    })
+    second_profile = client.get("/api/v1/auth/me", headers={
+        "Authorization": f"Bearer {second['access_token']}"
+    })
+    assert first_profile.status_code == second_profile.status_code == 200
+    assert first_profile.json()["id"] != second_profile.json()["id"]
+    assert first_profile.json()["email"] == "first-user@example.com"
+    assert second_profile.json()["email"] == "second-user@example.com"
