@@ -7,7 +7,8 @@ BACKUP_DIR="$(mktemp -d)"
 cleanup() {
   docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
-  rm -rf "$BACKUP_DIR"
+  find "$BACKUP_DIR" -type f -delete
+  rmdir "$BACKUP_DIR"
 }
 trap cleanup EXIT
 
