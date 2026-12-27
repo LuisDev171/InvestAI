@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity, ArrowUpRight, BarChart3, Bell, BriefcaseBusiness, Check,
   ChevronDown, Coins, LayoutDashboard, LoaderCircle, LogOut,
@@ -82,6 +82,7 @@ function App() {
   const [transactionCurrency, setTransactionCurrency] = useState("BRL");
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [search, setSearch] = useState("");
+  const pendingTransaction = useRef<{ fingerprint: string; key: string; executedAt: string } | null>(null);
 
   useEffect(() => {
     restoreSession().then(setUser).catch(()=>setUser(null)).finally(()=>setBooting(false));
@@ -137,10 +138,20 @@ function App() {
     try {
       const asset = data.assets.find(a=>a.id===Number(assetId));
       if (!asset) throw new Error("Selecione um ativo válido.");
+      const fingerprint = JSON.stringify({
+        portfolio_id: data.selected, asset_id: asset.id, side, quantity, unit_price: unitPrice, currency: asset.currency,
+      });
+      if (!pendingTransaction.current || pendingTransaction.current.fingerprint !== fingerprint) {
+        pendingTransaction.current = {
+          fingerprint, key: newIdempotencyKey(), executedAt: new Date().toISOString(),
+        };
+      }
+      const pending = pendingTransaction.current;
       await api.createTransaction(data.selected, {
         asset_id: asset.id, side, quantity, unit_price: unitPrice,
-        currency: asset.currency, idempotency_key: newIdempotencyKey(), executed_at: new Date().toISOString(),
+        currency: asset.currency, idempotency_key: pending.key, executed_at: pending.executedAt,
       });
+      pendingTransaction.current = null;
       setShowTransactionForm(false); setQuantity("1"); setUnitPrice("1");
       await refreshData(data.selected); setNotice("Operação simulada registrada.");
     } catch(err) { setError(err instanceof Error ? err.message : "Falha ao registrar operação."); }
@@ -220,7 +231,7 @@ function App() {
           {showPortfolioForm&&<form className="panel form-panel" onSubmit={createPortfolio}><div className="panel-heading"><h2>Criar carteira</h2><button type="button" className="icon-button" onClick={()=>setShowPortfolioForm(false)}>×</button></div><div className="form-grid"><label>Nome da carteira<input required maxLength={80} value={portfolioName} onChange={e=>setPortfolioName(e.target.value)} placeholder="Ex.: Estudos de longo prazo"/></label><label>Descrição (opcional)<input maxLength={2000} value={portfolioDescription} onChange={e=>setPortfolioDescription(e.target.value)} placeholder="Objetivo ou observações"/></label></div><button className="button primary" disabled={busy}>Salvar carteira</button></form>}
           <div className="portfolio-layout"><div className="portfolio-list panel"><div className="panel-heading"><h2>Suas carteiras</h2><span className="tag">{data.portfolios.length} total</span></div>{data.portfolios.map(p=><button className={`portfolio-option ${data.selected===p.id?"selected":""}`} key={p.id} onClick={()=>void refreshData(p.id)}><span className="portfolio-symbol"><BriefcaseBusiness size={18}/></span><span><strong>{p.name}</strong><small>{p.is_active?"Ativa":"Desativada"}</small></span><ChevronDown size={15}/></button>)}{data.portfolios.length===0&&<div className="empty-mini">Você ainda não criou uma carteira.</div>}</div>
             <div className="portfolio-detail panel">{selectedPortfolio?<><div className="panel-heading"><div><p className="eyebrow">CARTEIRA SIMULADA</p><h2>{selectedPortfolio.name}</h2></div><div className="inline-actions">{selectedPortfolio.is_active&&<button className="button primary" onClick={()=>setShowTransactionForm(!showTransactionForm)}><Plus size={15}/> Nova operação</button>}{selectedPortfolio.is_active&&<button className="icon-button danger" title="Desativar carteira" onClick={()=>void deactivatePortfolio()}><Trash2 size={16}/></button>}</div></div>
-              {showTransactionForm&&<form className="transaction-form" onSubmit={createTransaction}><h3>Registrar operação simulada</h3><div className="form-grid three"><label>Ativo<select required value={assetId} onChange={e=>{setAssetId(e.target.value);const a=data.assets.find(x=>x.id===Number(e.target.value));if(a)setTransactionCurrency(a.currency);}}><option value="">Selecione um ativo</option>{data.assets.map(a=><option key={a.id} value={a.id}>{a.ticker} · {a.name}</option>)}</select></label><label>Tipo<select value={side} onChange={e=>setSide(e.target.value as "BUY"|"SELL")}><option value="BUY">Compra</option><option value="SELL">Venda</option></select></label><label>Quantidade<input required type="number" min="0.0000000001" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><label>Preço unitário<input required type="number" min="0.0000000001" step="any" value={unitPrice} onChange={e=>setUnitPrice(e.target.value)}/></label><label>Moeda<input readOnly value={transactionCurrency}/></label></div><div className="form-actions"><button type="button" className="button subtle" onClick={()=>setShowTransactionForm(false)}>Cancelar</button><button className="button primary" disabled={busy||!assetId}>Registrar operação</button></div><p className="legal-note">Preço e data são informados para fins de simulação. Nenhuma ordem será enviada ao mercado.</p></form>}
+              {showTransactionForm&&<form className="transaction-form" onSubmit={createTransaction}><h3>Registrar operação simulada</h3><div className="form-grid three"><label>Ativo<select required value={assetId} onChange={e=>{setAssetId(e.target.value);const a=data.assets.find(x=>x.id===Number(e.target.value));if(a)setTransactionCurrency(a.currency);}}><option value="">Selecione um ativo</option>{data.assets.map(a=><option key={a.id} value={a.id}>{a.ticker} · {a.name}</option>)}</select></label><label>Tipo<select value={side} onChange={e=>setSide(e.target.value as "BUY"|"SELL")}><option value="BUY">Compra</option><option value="SELL">Venda</option></select></label><label>Quantidade<input required type="number" min="0.0000000001" step="any" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><label>Preço unitário<input required type="number" min="0.0000000001" step="any" value={unitPrice} onChange={e=>setUnitPrice(e.target.value)}/></label><label>Moeda<input readOnly value={transactionCurrency}/></label></div><div className="form-actions"><button type="button" className="button subtle" onClick={()=>setShowTransactionForm(false)}>Cancelar</button><button className="button primary" disabled={busy||!assetId||data.assets.length===0}>Registrar operação</button></div><p className="legal-note">Preço e data são informados para fins de simulação. Nenhuma ordem será enviada ao mercado.</p>{data.assets.length===0&&<p className="alert error">O catálogo não possui ativos disponíveis. Um administrador precisa cadastrar ativos antes de registrar operações.</p>}</form>}
               <div className="section-title"><h3>Posições</h3><span className="tag">{data.positions.length} ativos</span></div><div className="table-wrap"><table><thead><tr><th>Ativo</th><th>Quantidade líquida</th><th>Fluxo líquido</th></tr></thead><tbody>{data.positions.map(p=><tr key={p.asset_id}><td><strong>{p.ticker}</strong><small>{p.asset_name}</small></td><td>{number(p.quantity)}</td><td>{money(p.net_cash_flow,p.currency)}</td></tr>)}</tbody></table>{data.positions.length===0&&<div className="empty-mini">Nenhuma posição registrada nesta carteira.</div>}</div>
               <div className="section-title"><h3>Histórico de operações</h3><span className="tag">{data.transactions.length} registros</span></div><div className="table-wrap"><table><thead><tr><th>Tipo / Ativo</th><th>Quantidade</th><th>Preço</th><th>Data</th></tr></thead><tbody>{data.transactions.map(tx=>{const a=data.assets.find(x=>x.id===tx.asset_id);return <tr key={tx.id}><td><span className={`side-pill ${tx.side.toLowerCase()}`}>{tx.side==="BUY"?"Compra":"Venda"}</span><strong>{a?.ticker??`Ativo #${tx.asset_id}`}</strong></td><td>{number(tx.quantity)}</td><td>{money(tx.unit_price,tx.currency)}</td><td>{date(tx.executed_at)}</td></tr>})}</tbody></table>{data.transactions.length===0&&<div className="empty-mini">O histórico aparecerá após o primeiro registro.</div>}</div>
             </>:<div className="empty-state"><BriefcaseBusiness size={28}/><strong>Selecione ou crie uma carteira</strong><p>Os detalhes e operações aparecerão aqui.</p></div>}</div>
