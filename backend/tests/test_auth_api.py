@@ -255,3 +255,34 @@ def test_refresh_csrf_token_is_bound_to_session(client):
         "investai_refresh": second_refresh, "investai_csrf": first_csrf
     }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": first_csrf})
     assert response.status_code == 403
+
+
+def test_refresh_csrf_value_rotates_with_refresh_token(client):
+    created = register(client)
+    old_refresh = client.cookies.get("investai_refresh")
+    old_csrf = client.cookies.get("investai_csrf")
+    assert old_refresh and old_csrf
+
+    rotated = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "http://localhost:5173", "X-CSRF-Token": old_csrf
+    })
+    assert rotated.status_code == 200, rotated.text
+    new_refresh = rotated.cookies.get("investai_refresh")
+    new_csrf = rotated.cookies.get("investai_csrf")
+    assert new_refresh and new_csrf
+    assert new_refresh != old_refresh
+    assert new_csrf != old_csrf
+
+    stale_csrf = client.post("/api/v1/auth/refresh", cookies={
+        "investai_refresh": new_refresh, "investai_csrf": old_csrf
+    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": old_csrf})
+    assert stale_csrf.status_code == 403
+
+    # A fresh login creates an independent session and fresh cookie pair.
+    relogin = client.post("/api/v1/auth/login", json={
+        "email": created.json()["user"]["email"],
+        "password": "A-very-long-test-password-2026",
+    })
+    assert relogin.status_code == 200
+    assert relogin.cookies.get("investai_refresh")
+    assert relogin.cookies.get("investai_csrf")
