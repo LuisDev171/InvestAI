@@ -1,6 +1,6 @@
-# Preparação de staging: imagens e transporte same-origin
+# Preparação de staging: imagens, transporte e recuperação PostgreSQL
 
-Este marco adiciona imagens reproduzíveis para API e frontend e um perfil Compose opcional que serve a SPA e a API pelo mesmo host. Ele **não publica** o InvestAI, não provisiona infraestrutura gerenciada e não configura TLS público.
+Este marco adiciona imagens reproduzíveis para API e frontend, um perfil Compose opcional que serve a SPA e a API pelo mesmo host e um fluxo local de backup/verificação/restauração do PostgreSQL. Ele **não publica** o InvestAI, não provisiona infraestrutura gerenciada e não configura TLS público.
 
 ## Modelo de tráfego e confiança no proxy
 
@@ -36,6 +36,43 @@ Acesse `http://localhost:8080`. A API não fica publicada diretamente no host; o
 
 O perfil de aplicação é opt-in. O comando anterior `docker compose up -d` continua iniciando somente PostgreSQL e Redis, preservando o fluxo local já documentado.
 
+## Backup automatizado do PostgreSQL (perfil local)
+
+O serviço `postgres-backup` é opt-in e não inicia junto do stack padrão. Para habilitá-lo:
+
+```bash
+docker compose --profile backup up -d
+```
+
+- O primeiro backup é executado assim que o PostgreSQL fica saudável; os seguintes usam `BACKUP_INTERVAL_SECONDS` (padrão: 86400 segundos).
+- `BACKUP_RETENTION_DAYS` controla a retenção local (padrão: 14 dias).
+- Os arquivos usam formato custom do `pg_dump`, permissões restritas e checksum SHA-256.
+- Os backups ficam no volume Docker `investai_postgres_backups`; esse volume não é cópia externa nem proteção contra perda do host.
+- Falhas são registradas sem imprimir credenciais e o serviço tenta novamente no próximo intervalo.
+
+Para inspecionar o volume local:
+
+```bash
+docker run --rm -v investai_postgres_backups:/backups:ro postgres:16-alpine ls -lh /backups
+```
+
+Para staging real, exporte os arquivos para armazenamento externo com criptografia em trânsito e repouso, controle de acesso separado, retenção definida e monitoramento de falha/idade do último backup. Não considere o volume local como estratégia de disaster recovery. Configure as credenciais por secret manager do ambiente; não as grave no Compose, nos scripts, nos logs ou em artefatos.
+
+## Restauração controlada
+
+A restauração exige um banco de destino explícito, valida o checksum e a estrutura do arquivo antes de executar `pg_restore`. A opção `--clean --if-exists` substitui objetos existentes no banco de destino; use um banco isolado e confirme o destino antes de executar.
+
+Crie o banco de destino previamente e defina `PGHOST`, `PGUSER` e `PGPASSWORD` para o servidor de teste. Em seguida, execute:
+
+```bash
+RESTORE_CONFIRM=YES \
+RESTORE_TARGET_DATABASE=investai_restore_check \
+BACKUP_FILE=/backups/ARQUIVO.dump \
+sh scripts/restore_postgres.sh
+```
+
+Depois da restauração, valide a revisão Alembic, contagens/integridade esperadas e jornadas funcionais antes de liberar tráfego. Nunca restaure sobre o banco ativo como primeiro teste.
+
 ## Construir imagens separadamente
 
 ```bash
@@ -60,7 +97,6 @@ O arquivo `.env` deve ficar fora do controle de versão. Não use os valores de 
 - PostgreSQL e Redis são serviços separados, privados e persistentes.
 - Não exponha Redis, PostgreSQL, `/metrics` ou documentação OpenAPI publicamente.
 - Restrinja o egress da API aos serviços necessários; provedores financeiros permanecem desabilitados.
-- Configure backups, retenção, restauração testada, alertas e limites de recursos antes de aceitar dados de teste.
 - Crie o primeiro ADMIN por procedimento controlado; o cadastro público cria apenas usuários USER.
 
 ## Verificações antes de homologação
@@ -72,9 +108,10 @@ O arquivo `.env` deve ficar fora do controle de versão. Não use os valores de 
 5. Testar cadastro, login, renovação, logout e isolamento entre usuários no mesmo host.
 6. Verificar cookies HttpOnly/Secure no ambiente HTTPS controlado, CSRF e Origin.
 7. Verificar CSP `connect-src 'self'`, cabeçalhos, logs sem segredos e acesso restrito a métricas.
-8. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
-9. Documentar rollback da aplicação e restauração do banco.
+8. Gerar backup, validar checksum, restaurar em banco isolado e verificar os dados restaurados.
+9. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
+10. Documentar rollback da aplicação e restauração do banco.
 
 ## Limitações conhecidas
 
-A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Os testes de proxy verificam a confiança em cabeçalhos encaminhados. Isso não equivale a um staging completo. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
+A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Os testes de proxy verificam a confiança em cabeçalhos encaminhados. O novo teste de backup usa um PostgreSQL descartável, valida checksum e restaura em outro banco descartável; ele não valida storage remoto, criptografia gerenciada, RPO/RTO ou recuperação de um ambiente real. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede, alertas e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
