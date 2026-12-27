@@ -57,6 +57,99 @@ jobs:
       - name: Verify real Redis and PostgreSQL outage recovery
         run: PYTHONPATH=. python scripts/ci_dependency_recovery.py
 
+  browser-e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: investai
+          POSTGRES_USER: investai
+          POSTGRES_PASSWORD: investai_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U investai -d investai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
+      REDIS_URL: redis://localhost:6379/14
+      AUTH_SECRET_KEY: ci-only-browser-e2e-secret-key-at-least-32-bytes
+      CORS_ORIGINS: http://127.0.0.1:5173
+      E2E_BASE_URL: http://127.0.0.1:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-e2e.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend and browser test dependencies
+        working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt -r requirements-e2e.txt
+          python -m playwright install --with-deps chromium
+      - name: Apply schema and seed deterministic catalog asset
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          PYTHONPATH=. python scripts/seed_e2e_asset.py
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Start API
+        working-directory: backend
+        run: |
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/investai-api.log 2>&1 &
+      - name: Start frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          nohup npm run dev -- --host 127.0.0.1 > /tmp/investai-frontend.log 2>&1 &
+      - name: Wait for application readiness
+        run: |
+          set -eu
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/ready >/dev/null && curl --fail --silent http://127.0.0.1:5173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/investai-api.log
+          cat /tmp/investai-frontend.log
+          exit 1
+      - name: Run real-browser user journeys
+        working-directory: backend
+        run: python -m playwright install --list && python ../frontend/e2e/test_investai.py
+      - name: Upload application logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-application-logs
+          path: |
+            /tmp/investai-api.log
+            /tmp/investai-frontend.log
+          if-no-files-found: ignore
+
   frontend-build:
     runs-on: ubuntu-latest
     defaults:
