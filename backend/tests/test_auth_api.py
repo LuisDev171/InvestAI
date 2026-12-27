@@ -38,11 +38,16 @@ def register(client, email=None):
         "email": email, "display_name": "Test User", "password": "A-very-long-test-password-2026"
     })
 
-def test_register_hashes_password_and_returns_access_and_refresh_tokens(client):
+def test_register_sets_http_only_refresh_cookie_and_returns_access_only(client):
     response = register(client)
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["access_token"] and body["refresh_token"]
+    assert body["access_token"]
+    assert "refresh_token" not in body
+    refresh_cookie = response.cookies.get("investai_refresh")
+    csrf_cookie = response.cookies.get("investai_csrf")
+    assert refresh_cookie and csrf_cookie
+    assert response.headers.get_list("set-cookie")
     assert body["token_type"] == "bearer"
     assert body["user"]["role"] == "USER"
     assert "password" not in body["user"] and "password_hash" not in body["user"]
@@ -55,8 +60,8 @@ def test_register_hashes_password_and_returns_access_and_refresh_tokens(client):
         session = db.scalar(select(AuthSession).where(AuthSession.user_id == user.id))
         assert user.password_hash != "A-very-long-test-password-2026"
         assert user.password_hash.startswith("$argon2id$")
-        assert session.refresh_token_hash == token_digest(body["refresh_token"])
-        assert session.refresh_token_hash != body["refresh_token"]
+        assert session.refresh_token_hash == token_digest(refresh_cookie)
+        assert session.refresh_token_hash != refresh_cookie
     # Verify that the stored Argon2id hash can authenticate the same account.
     login = client.post("/api/v1/auth/login", json={
         "email": body["user"]["email"], "password": "A-very-long-test-password-2026"
@@ -96,12 +101,18 @@ def test_me_requires_valid_bearer_token_and_logout_revokes_session(client):
 
 def test_refresh_rotates_token_and_old_refresh_token_cannot_be_reused(client):
     created = register(client).json()
-    first = created["refresh_token"]
-    rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": first})
+    first = client.cookies.get("investai_refresh")
+    first_csrf = client.cookies.get("investai_csrf")
+    rotated = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "http://localhost:5173", "X-CSRF-Token": first_csrf
+    })
     assert rotated.status_code == 200, rotated.text
-    second = rotated.json()["refresh_token"]
-    assert second != first
-    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": first})
+    second = rotated.cookies.get("investai_refresh")
+    assert second and second != first
+    assert "refresh_token" not in rotated.json()
+    replay = client.post("/api/v1/auth/refresh", cookies={
+        "investai_refresh": first, "investai_csrf": first_csrf
+    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": first_csrf})
     assert replay.status_code == 401
     assert client.get("/api/v1/auth/me", headers={
         "Authorization": f"Bearer {rotated.json()['access_token']}"
@@ -111,9 +122,9 @@ def test_invalid_access_tokens_and_invalid_refresh_tokens_are_rejected(client):
     assert client.get("/api/v1/auth/me", headers={
         "Authorization": "Bearer not-a-jwt"
     }).status_code == 401
-    assert client.post("/api/v1/auth/refresh", json={
-        "refresh_token": "x" * 48
-    }).status_code == 401
+    assert client.post("/api/v1/auth/refresh", cookies={
+        "investai_refresh": "x" * 48, "investai_csrf": "invalid"
+    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": "invalid"}).status_code == 401
 
 def test_user_role_cannot_mutate_global_catalog(client):
     account = register(client).json()
@@ -213,3 +224,33 @@ def test_authentication_fails_closed_when_redis_is_unavailable(client):
         assert response.status_code == 503
     finally:
         app.state.redis_client = original
+
+
+def test_refresh_rejects_missing_or_mismatched_csrf_and_untrusted_origin(client):
+    created = register(client)
+    csrf = created.cookies.get("investai_csrf")
+    assert csrf
+    missing = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "http://localhost:5173"
+    })
+    assert missing.status_code == 401
+    mismatch = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "http://localhost:5173", "X-CSRF-Token": "wrong-token"
+    })
+    assert mismatch.status_code == 403
+    untrusted = client.post("/api/v1/auth/refresh", headers={
+        "Origin": "https://untrusted.example", "X-CSRF-Token": csrf
+    })
+    assert untrusted.status_code == 403
+
+
+def test_refresh_csrf_token_is_bound_to_session(client):
+    first = register(client, "csrf-first@example.com")
+    first_csrf = first.cookies.get("investai_csrf")
+    second = register(client, "csrf-second@example.com")
+    second_refresh = second.cookies.get("investai_refresh")
+    assert first_csrf and second_refresh
+    response = client.post("/api/v1/auth/refresh", cookies={
+        "investai_refresh": second_refresh, "investai_csrf": first_csrf
+    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": first_csrf})
+    assert response.status_code == 403
