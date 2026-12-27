@@ -49,8 +49,10 @@ docker compose --profile backup up -d
 - Os arquivos usam formato custom do `pg_dump`, permissões restritas e checksum SHA-256.
 - Os backups ficam no volume Docker `investai_postgres_backups`; esse volume não é cópia externa nem proteção contra perda do host.
 - Falhas são registradas sem imprimir credenciais e o serviço tenta novamente no próximo intervalo.
+- O healthcheck do contêiner verifica se existe um dump recente e se o checksum SHA-256 confere. `BACKUP_MAX_AGE_MINUTES` define a idade máxima aceita (padrão: 1500 minutos); ajuste o limite quando alterar o intervalo de backup.
+- O healthcheck marca o contêiner como `unhealthy` se o backup estiver ausente, atrasado ou corrompido. Isso não gera notificação automaticamente: conecte o estado de saúde a um monitor/orquestrador externo.
 
-Para inspecionar o volume local:
+Para verificar o estado do contêiner e inspecionar o volume local:
 
 ```bash
 docker run --rm -v investai_postgres_backups:/backups:ro postgres:16-alpine ls -lh /backups
