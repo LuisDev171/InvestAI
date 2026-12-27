@@ -33,7 +33,7 @@ def _issue(db: Session, user: User, session_id: str | None = None,
             AuthSession.revoked_at.is_(None),
             AuthSession.refresh_token_hash == expected_refresh_hash,
             AuthSession.expires_at > now
-        ).values(refresh_token_hash=token_digest(refresh),
+        ).execution_options(synchronize_session=False).values(refresh_token_hash=token_digest(refresh),
                  expires_at=now + timedelta(days=REFRESH_DAYS), last_used_at=now))
         if result.rowcount != 1:
             db.rollback()
