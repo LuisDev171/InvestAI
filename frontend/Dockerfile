@@ -13,7 +13,13 @@ RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
 
+ARG VITE_API_BASE_URL
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+RUN set -eu; \
+    printf '%s' "$VITE_API_BASE_URL" | grep -Eq '^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]{1,5})?(/[^?#]*)?$'; \
+    API_ORIGIN="$(printf '%s' "$VITE_API_BASE_URL" | sed -E 's#^(https://[^/]+)(/.*)?$#\1#')"; \
+    sed -i "s|__API_ORIGIN__|$API_ORIGIN|g" /etc/nginx/conf.d/default.conf; \
+    ! grep -q '__API_ORIGIN__\|connect-src.*https:' /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 8080
