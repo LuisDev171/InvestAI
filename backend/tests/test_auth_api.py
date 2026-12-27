@@ -107,3 +107,13 @@ def test_user_role_cannot_mutate_global_catalog(client):
         "market": "CI", "currency": "BRL"
     })
     assert response.status_code == 403
+
+def test_login_rate_limit_uses_shared_redis_and_returns_retry_after(client):
+    from uuid import uuid4
+    email = f"rate-limit-{uuid4().hex}@example.com"
+    responses = [client.post("/api/v1/auth/login", json={
+        "email": email, "password": "wrong-password-value"
+    }) for _ in range(11)]
+    assert all(response.status_code == 401 for response in responses[:10])
+    assert responses[10].status_code == 429
+    assert int(responses[10].headers["Retry-After"]) > 0
