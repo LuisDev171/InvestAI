@@ -149,8 +149,7 @@ def refresh(request: Request, response: Response, db: Annotated[Session, Depends
     if session is None:
         return _cleared_error(401, "Token de renovação inválido ou já utilizado.")
     if not verify_csrf_token(csrf_cookie, session.id, refresh_token):
-        _clear_session_cookies(response)
-        raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
+        return _cleared_error(403, "Validação CSRF inválida.")
     expiry = session.expires_at
     if expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=now.tzinfo)
@@ -174,14 +173,14 @@ def logout(response: Response,
            db: Annotated[Session, Depends(get_db)]):
     _clear_session_cookies(response)
     if credentials is None:
-        raise HTTPException(status_code=401, detail="Autenticação necessária.")
+        return _cleared_error(401, "Autenticação necessária.")
     try:
         claims = decode_access_token(credentials.credentials)
     except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Autenticação inválida.")
+        return _cleared_error(401, "Autenticação inválida.")
     session = db.get(AuthSession, claims.get("sid"))
     if session is None or str(session.user_id) != claims.get("sub") or session.revoked_at is not None:
-        raise HTTPException(status_code=401, detail="Sessão inválida.")
+        return _cleared_error(401, "Sessão inválida.")
     session.revoked_at = utcnow()
     db.commit()
     return None
