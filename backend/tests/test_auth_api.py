@@ -198,3 +198,18 @@ def test_expired_access_token_and_cross_user_session_binding_are_rejected(client
     assert client.get("/api/v1/auth/me", headers={
         "Authorization": f"Bearer {mismatched_session}"
     }).status_code == 401
+
+def test_authentication_fails_closed_when_redis_is_unavailable(client):
+    from redis.exceptions import RedisError
+    original = app.state.redis_client
+    class BrokenRedis:
+        def eval(self, *args, **kwargs):
+            raise RedisError("redis unavailable")
+    app.state.redis_client = BrokenRedis()
+    try:
+        response = client.post("/api/v1/auth/login", json={
+            "email": "redis-outage@example.com", "password": "any-password-value"
+        })
+        assert response.status_code == 503
+    finally:
+        app.state.redis_client = original
