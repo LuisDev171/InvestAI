@@ -13,6 +13,8 @@ from app.models.user import User
 from app.modules.auth.routes import refresh
 from app.modules.auth.schemas import RefreshRequest
 from app.security.tokens import new_refresh_token, token_digest, utcnow
+from redis import Redis
+from types import SimpleNamespace
 
 def test_postgres_refresh_token_can_only_be_rotated_once_under_concurrency():
     url = os.getenv("TEST_POSTGRES_URL")
@@ -20,6 +22,9 @@ def test_postgres_refresh_token_can_only_be_rotated_once_under_concurrency():
         pytest.skip("TEST_POSTGRES_URL não configurada; requer PostgreSQL real.")
     engine = create_engine(url, pool_pre_ping=True)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
+    redis = Redis.from_url(os.getenv('REDIS_URL', 'redis://localhost:6379/15'), decode_responses=True)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis_client=redis)),
+                              client=SimpleNamespace(host='postgres-concurrency-test'))
     suffix = uuid4().hex
     raw_token = new_refresh_token()
     with factory.begin() as db:
@@ -36,7 +41,7 @@ def test_postgres_refresh_token_can_only_be_rotated_once_under_concurrency():
         db = factory()
         try:
             barrier.wait(timeout=10)
-            return refresh(RefreshRequest(refresh_token=raw_token), db)
+            return refresh(RefreshRequest(refresh_token=raw_token), request, db)
         except HTTPException as exc:
             return exc.status_code
         finally:
@@ -52,4 +57,5 @@ def test_postgres_refresh_token_can_only_be_rotated_once_under_concurrency():
         with factory.begin() as db:
             db.query(AuthSession).filter(AuthSession.id == session_id).delete()
             db.query(User).filter(User.id == user_id).delete()
+        redis.close()
         engine.dispose()
