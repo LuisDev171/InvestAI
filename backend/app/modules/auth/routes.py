@@ -46,7 +46,7 @@ def _issue(db: Session, user: User, session_id: str | None = None,
 @router.post("/register", response_model=TokenPair, status_code=201)
 def register(payload: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
-    enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600)
+    enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
     user = User(email=email, display_name=payload.display_name.strip(),
                 password_hash=hash_password(payload.password), role="USER", is_active=True)
     db.add(user)
@@ -60,7 +60,7 @@ def register(payload: RegisterRequest, request: Request, db: Annotated[Session, 
 @router.post("/login", response_model=TokenPair)
 def login(payload: LoginRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
-    enforce_auth_rate_limit(request, action="login", identity=email, limit=10, window_seconds=60)
+    enforce_auth_rate_limit(request, action="login", identity=email, limit=10, window_seconds=60, ip_limit=60, ip_window_seconds=60)
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
@@ -72,7 +72,7 @@ def login(payload: LoginRequest, request: Request, db: Annotated[Session, Depend
 @router.post("/refresh", response_model=TokenPair)
 def refresh(payload: RefreshRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
     old_hash = token_digest(payload.refresh_token)
-    enforce_auth_rate_limit(request, action="refresh", identity=old_hash, limit=30, window_seconds=60)
+    enforce_auth_rate_limit(request, action="refresh", identity=old_hash, limit=30, window_seconds=60, ip_limit=120, ip_window_seconds=60)
     now = utcnow()
     session = db.scalar(select(AuthSession).where(
         AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
