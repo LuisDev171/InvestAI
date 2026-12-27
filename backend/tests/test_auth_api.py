@@ -47,7 +47,8 @@ def test_register_hashes_password_and_returns_access_and_refresh_tokens(client):
     assert body["user"]["role"] == "USER"
     assert "password" not in body["user"] and "password_hash" not in body["user"]
     from sqlalchemy import select
-    from app.models.user import User, AuthSession
+    from app.models.user import User
+    from app.models.auth_session import AuthSession
     from app.security.tokens import token_digest
     with app.state.auth_test_session_factory() as db:
         user = db.scalar(select(User).where(User.email == body["user"]["email"]))
