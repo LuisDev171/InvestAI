@@ -1,56 +1,73 @@
-# Preparação de staging: imagens de contêiner
+# Preparação de staging: imagens e transporte same-origin
 
-Este marco adiciona imagens reproduzíveis para API e frontend. Ele **não publica** o InvestAI e não cria serviços gerenciados de PostgreSQL ou Redis.
+Este marco adiciona imagens reproduzíveis para API e frontend e um perfil Compose opcional que serve a SPA e a API pelo mesmo host. Ele **não publica** o InvestAI, não provisiona infraestrutura gerenciada e não configura TLS público.
 
-## Construir localmente
+## Modelo de tráfego
+
+No perfil `application`, o navegador acessa apenas `http://localhost:8080` no ambiente local:
+
+- Nginx serve a SPA e encaminha `/api/*` para o serviço interno `api:8000`;
+- o caminho completo é preservado, por exemplo `/api/v1/auth/refresh`;
+- o backend não publica uma porta no host;
+- o bundle Vite usa `VITE_API_BASE_URL=/api/v1`, e a CSP usa somente `connect-src 'self'`;
+- cookies permanecem host-only, sem atributo `Domain`.
+
+O HTTP e `REFRESH_COOKIE_SECURE=false` deste perfil são exclusivamente para desenvolvimento local. **Não use este perfil como configuração de produção.** Em produção, TLS deve terminar em um ingress/proxy confiável antes do Nginx, o backend deve receber configuração de produção com `REFRESH_COOKIE_SECURE=true`, e o navegador deve acessar exclusivamente HTTPS. A terminação TLS e os cabeçalhos de proxy confiáveis ainda precisam ser configurados e testados no ambiente escolhido.
+
+## Executar o stack local integrado
 
 Na raiz do repositório:
 
 ```bash
-docker build -t investai-api:staging ./backend
-docker build --build-arg VITE_API_BASE_URL=https://api.staging.example.com/api/v1 -t investai-web:staging ./frontend
+cp .env.example .env
+# Troque os valores locais de senha e AUTH_SECRET_KEY antes de iniciar.
+docker compose --profile application build
+docker compose --profile application run --rm api alembic upgrade head
+docker compose --profile application up -d
 ```
 
-Substitua o domínio de exemplo pelo endereço HTTPS real da API de homologação antes de construir o frontend. O endereço é incorporado ao bundle Vite durante o build; alterar uma variável do contêiner depois não modifica o bundle estático.
+Acesse `http://localhost:8080`. A API não fica publicada diretamente no host; o acesso do navegador passa pelo Nginx. O endpoint de health do frontend é `/healthz`.
 
-## Executar a API
+O perfil de aplicação é opt-in. O comando anterior `docker compose up -d` continua iniciando somente PostgreSQL e Redis, preservando o fluxo local já documentado.
 
-A imagem da API escuta na porta 8000 e executa como usuário sem privilégios. Ela não executa migrações automaticamente.
-
-Antes de iniciar uma nova versão, execute uma tarefa única de migração usando a mesma imagem e as mesmas variáveis de ambiente do serviço:
+## Construir imagens separadamente
 
 ```bash
-docker run --rm --env-file /caminho/seguro/investai-staging.env investai-api:staging alembic upgrade head
+docker build -t investai-api:staging ./backend
+docker build --build-arg VITE_API_BASE_URL=/api/v1 -t investai-web:staging ./frontend
 ```
 
-Depois, inicie o serviço API com as mesmas configurações. O arquivo de ambiente deve ficar fora do repositório e conter, no mínimo, `APP_ENV=production`, `APP_DEBUG=false`, `DATABASE_URL`, `REDIS_URL`, `AUTH_SECRET_KEY` forte e único, e `CORS_ORIGINS` com a origem HTTPS exata do frontend.
+Para um frontend realmente cross-origin legado, o Dockerfile ainda aceita uma URL HTTPS explícita de API. Esse modo não atende ao contrato atual de cookie host-only + CSRF e não deve ser usado para este fluxo de autenticação.
 
-Não use os valores de exemplo de `.env.example`. Não inclua segredos em argumentos de build, imagens, logs, commits ou artefatos de CI.
+## Migrações e segredos
 
-## Executar o frontend
+A imagem da API não executa migrações automaticamente. Execute uma tarefa única antes de iniciar uma nova versão:
 
-Publique a imagem web atrás de HTTPS e configure `VITE_API_BASE_URL` no build para a URL HTTPS da API, incluindo `/api/v1`. O Nginx atende na porta 8080, serve rotas SPA e fornece verificações básicas de segurança e health check.
+```bash
+docker compose --profile application run --rm api alembic upgrade head
+```
 
-A imagem web usa a distribuição Nginx unprivileged e executa sem root. O build exige `VITE_API_BASE_URL` explícita para impedir que uma imagem de homologação seja criada apontando silenciosamente para localhost. A configuração repete os cabeçalhos de segurança nas localizações com políticas de cache, preservando-os após a substituição de cabeçalhos do Nginx. Ainda assim, não define CSP. A política CSP deve ser elaborada e testada separadamente para evitar quebrar os recursos legítimos do frontend. TLS deve terminar em um proxy/ingress gerenciado e confiável.
+O arquivo `.env` deve ficar fora do controle de versão. Não use os valores de exemplo em ambientes compartilhados. Não inclua segredos em argumentos de build, imagens, logs, commits ou artefatos de CI.
 
 ## Dependências e rede
 
-- PostgreSQL e Redis devem ser serviços separados, privados e persistentes, não embutidos nas imagens.
+- PostgreSQL e Redis são serviços separados, privados e persistentes.
 - Não exponha Redis, PostgreSQL, `/metrics` ou documentação OpenAPI publicamente.
-- Permita que a API alcance apenas os serviços necessários. A integração de provedores financeiros permanece desabilitada.
-- Configure backup, retenção, restauração testada, alertas e limites de recursos antes de aceitar dados de teste.
+- Restrinja o egress da API aos serviços necessários; provedores financeiros permanecem desabilitados.
+- Configure backups, retenção, restauração testada, alertas e limites de recursos antes de aceitar dados de teste.
 - Crie o primeiro ADMIN por procedimento controlado; o cadastro público cria apenas usuários USER.
 
 ## Verificações antes de homologação
 
 1. Construir as duas imagens e verificar que os processos não executam como root.
-2. Aplicar migrações em banco isolado e verificar `/health` e `/ready`.
-3. Testar cadastro, login, renovação, logout e isolamento entre usuários.
-4. Testar criação/desativação de carteira, operações simuladas, repetição idempotente e watchlist.
-5. Verificar CORS, HTTPS, cabeçalhos, logs sem segredos e acesso restrito a métricas.
-6. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
-7. Documentar rollback da aplicação e restauração do banco.
+2. Verificar o proxy Nginx com caminho `/api/v1` e ausência de exposição da porta da API.
+3. Aplicar migrações em banco isolado e verificar `/health` e `/ready`.
+4. Testar cadastro, login, renovação, logout e isolamento entre usuários no mesmo host.
+5. Verificar cookies HttpOnly/Secure no ambiente HTTPS controlado, CSRF e Origin.
+6. Verificar CSP `connect-src 'self'`, cabeçalhos, logs sem segredos e acesso restrito a métricas.
+7. Simular indisponibilidade de Redis/PostgreSQL e validar recuperação.
+8. Documentar rollback da aplicação e restauração do banco.
 
 ## Limitações conhecidas
 
-A CI constrói as imagens, inicia os dois contêineres, verifica endpoints HTTP, confere o bundle SPA e valida que ambos os processos executam com UID diferente de zero. Isso não equivale a executar um ambiente completo. Ainda é necessário escolher o provedor, provisionar PostgreSQL/Redis isolados, configurar secrets, DNS/TLS, políticas de rede e executar testes de navegador em staging. Nenhuma implantação pública é feita por este marco.
+A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Isso não equivale a um staging completo. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
