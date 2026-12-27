@@ -75,3 +75,12 @@ def test_backup_health_rejects_invalid_age_configuration(tmp_path: Path) -> None
 
     assert result.returncode == 2
     assert "inteiro positivo" in result.stderr
+
+
+def test_backup_health_rejects_unreasonably_large_age_configuration(tmp_path: Path) -> None:
+    _write_backup(tmp_path)
+
+    result = _run_check(tmp_path, BACKUP_MAX_AGE_MINUTES="999999999999")
+
+    assert result.returncode == 2
+    assert "não pode exceder" in result.stderr
