@@ -139,7 +139,7 @@ jobs:
           exit 1
       - name: Run real-browser user journeys
         working-directory: backend
-        run: python -m playwright install --list && python ../frontend/e2e/test_investai.py
+        run: python ../frontend/e2e/test_investai.py
       - name: Upload application logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
