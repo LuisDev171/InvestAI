@@ -1,0 +1,25 @@
+# Staging overlay. Invoke together with docker-compose.yml and the application profile.
+# Required values are intentionally not defaulted: Compose must fail before startup
+# when the deployment environment has not supplied its secrets.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB for staging}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER for staging}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for staging}
+
+  postgres-backup:
+    environment:
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB for staging}
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER for staging}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for staging}
+
+  api:
+    environment:
+      APP_ENV: staging
+      APP_DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for staging}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL for staging}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?Set AUTH_SECRET_KEY for staging}
+      REFRESH_COOKIE_SECURE: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set explicit HTTPS CORS_ORIGINS for staging}
