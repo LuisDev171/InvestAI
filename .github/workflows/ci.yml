@@ -87,9 +87,11 @@ jobs:
       DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       REDIS_URL: redis://localhost:6379/14
       AUTH_SECRET_KEY: ci-only-browser-e2e-secret-key-at-least-32-bytes
-      REFRESH_COOKIE_SECURE: false
-      CORS_ORIGINS: http://127.0.0.1:5173
-      E2E_BASE_URL: http://127.0.0.1:5173
+      APP_ENV: production
+      APP_DEBUG: false
+      REFRESH_COOKIE_SECURE: true
+      CORS_ORIGINS: https://localhost:8443
+      E2E_BASE_URL: https://localhost:8443
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -121,35 +123,58 @@ jobs:
         working-directory: backend
         run: |
           nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/investai-api.log 2>&1 &
-      - name: Start frontend
+      - name: Build and start same-origin HTTPS frontend proxy
         working-directory: frontend
-        env:
-          VITE_API_BASE_URL: http://127.0.0.1:8000/api/v1
         run: |
-          nohup npm run dev -- --host 127.0.0.1 > /tmp/investai-frontend.log 2>&1 &
+          set -eu
+          mkdir -p /tmp/investai-https-certs
+          openssl req -x509 -nodes -newkey rsa:2048 \
+            -keyout /tmp/investai-https-certs/localhost.key \
+            -out /tmp/investai-https-certs/localhost.crt \
+            -days 1 -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+          chmod 644 /tmp/investai-https-certs/localhost.key
+          docker build --pull --build-arg VITE_API_BASE_URL=/api/v1 -t investai-web:https-e2e .
+          docker run -d --name investai-https-e2e --network host \
+            -v /tmp/investai-https-certs:/etc/nginx/certs:ro \
+            -v "$GITHUB_WORKSPACE/frontend/nginx.https-e2e.conf:/etc/nginx/conf.d/default.conf:ro" \
+            investai-web:https-e2e
       - name: Wait for application readiness
         run: |
           set -eu
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8000/ready >/dev/null && curl --fail --silent http://127.0.0.1:5173/ >/dev/null; then
+            if curl --fail --silent http://127.0.0.1:8000/ready >/dev/null && curl --insecure --fail --silent https://localhost:8443/ >/dev/null; then
               exit 0
             fi
             sleep 2
           done
           cat /tmp/investai-api.log
-          cat /tmp/investai-frontend.log
+          docker logs investai-https-e2e || true
           exit 1
       - name: Run real-browser user journeys
         working-directory: backend
         run: python ../frontend/e2e/test_investai.py
+      - name: Verify HTTPS proxy headers and API routing
+        run: |
+          set -eu
+          curl --insecure --fail --silent https://localhost:8443/healthz
+          STATUS="$(curl --insecure --silent --output /dev/null --write-out '%{http_code}' https://localhost:8443/api/v1/auth/me)"
+          test "$STATUS" = "401"
+          HEADERS="$(curl --insecure --silent --head https://localhost:8443/)"
+          printf '%s' "$HEADERS" | grep -qi 'Content-Security-Policy:'
+          printf '%s' "$HEADERS" | grep -Fqi "connect-src 'self'"
+          printf '%s' "$HEADERS" | grep -qi 'X-Content-Type-Options: nosniff'
+      - name: Stop HTTPS test proxy
+        if: always()
+        run: docker rm -f investai-https-e2e >/dev/null 2>&1 || true
       - name: Upload application logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-e2e-application-logs
+          name: https-e2e-application-logs
           path: |
             /tmp/investai-api.log
-            /tmp/investai-frontend.log
+            /tmp/investai-https-certs/localhost.crt
           if-no-files-found: ignore
 
   frontend-build:
