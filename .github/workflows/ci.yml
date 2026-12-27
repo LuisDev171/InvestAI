@@ -255,3 +255,5 @@ jobs:
           printf '%s' "$HEADERS" | grep -qi "script-src 'self'"
           test "$(docker exec investai-api-ci id -u)" != "0"
           test "$(docker exec investai-web-ci id -u)" != "0"
+      - name: Verify PostgreSQL backup integrity and isolated restore
+        run: sh scripts/test_postgres_backup_restore.sh
