@@ -21,9 +21,9 @@ def enforce_auth_rate_limit(request: Request, *, action: str, identity: str,
     if client is None:
         raise HTTPException(status_code=503, detail="Proteção de autenticação indisponível.")
     remote_ip = request.client.host if request.client else "unknown"
-    ip_digest = hashlib.sha256(f"{action}\\0{remote_ip}".encode("utf-8")).hexdigest()
+    ip_digest = hashlib.sha256(f"{action}\0{remote_ip}".encode("utf-8")).hexdigest()
     identity_digest = hashlib.sha256(
-        f"{action}\\0{remote_ip}\\0{identity.strip().lower()}".encode("utf-8")
+        f"{action}\0{remote_ip}\0{identity.strip().lower()}".encode("utf-8")
     ).hexdigest()
     ip_key = f"investai:auth:rate:{{{ip_digest}}}:{action}:ip"
     identity_key = f"investai:auth:rate:{{{ip_digest}}}:{action}:identity:{identity_digest}"
