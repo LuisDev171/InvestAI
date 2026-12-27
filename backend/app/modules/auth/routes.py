@@ -1,27 +1,67 @@
-"""Registration, login, refresh rotation, logout and current-user endpoints."""
+"""Registration, login, cookie refresh rotation, logout and current-user endpoints."""
 from datetime import timedelta
 from typing import Annotated
 from uuid import uuid4
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
 from app.api.dependencies.auth import get_current_user
+from app.core.config import get_settings
 from app.database.session import get_db
 from app.models.auth_session import AuthSession
 from app.models.user import User
-from app.modules.auth.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenPair, UserRead
+from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenPair, UserRead
 from app.security.auth_rate_limit import enforce_auth_rate_limit
+from app.security.csrf import issue_csrf_token, verify_csrf_token
 from app.security.passwords import hash_password, verify_password, password_needs_rehash
 from app.security.tokens import create_access_token, decode_access_token, new_refresh_token, token_digest, utcnow, REFRESH_DAYS
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
+_REFRESH_COOKIE = "__Secure-investai_refresh"
+_CSRF_COOKIE = "investai_csrf"
+
+
+def _cookie_options() -> dict:
+    settings = get_settings()
+    return {
+        "httponly": True,
+        "secure": settings.refresh_cookie_secure,
+        "samesite": "lax",
+        "path": f"{settings.api_v1_prefix}/auth",
+        "max_age": REFRESH_DAYS * 24 * 60 * 60,
+    }
+
+
+def _set_session_cookies(response: Response, refresh_token: str, session_id: str) -> None:
+    options = _cookie_options()
+    response.set_cookie(_REFRESH_COOKIE, refresh_token, **options)
+    response.set_cookie(_CSRF_COOKIE, issue_csrf_token(session_id),
+                        httponly=False, secure=options["secure"], samesite="lax",
+                        path=options["path"], max_age=options["max_age"])
+
+
+def _clear_session_cookies(response: Response) -> None:
+    options = _cookie_options()
+    response.delete_cookie(_REFRESH_COOKIE, path=options["path"], secure=options["secure"],
+                           httponly=True, samesite="lax")
+    response.delete_cookie(_CSRF_COOKIE, path=options["path"], secure=options["secure"],
+                           httponly=False, samesite="lax")
+
+
+def _require_allowed_origin(request: Request) -> None:
+    origin = request.headers.get("origin")
+    allowed = get_settings().cors_origin_list()
+    if not origin or origin.rstrip("/") not in allowed:
+        raise HTTPException(status_code=403, detail="Origem não autorizada para renovação de sessão.")
+
 
 def _issue(db: Session, user: User, session_id: str | None = None,
-           expected_refresh_hash: str | None = None) -> TokenPair:
+           expected_refresh_hash: str | None = None) -> tuple[TokenPair, str, str]:
     now = utcnow()
     refresh = new_refresh_token()
     if session_id is None:
@@ -38,13 +78,21 @@ def _issue(db: Session, user: User, session_id: str | None = None,
                  expires_at=now + timedelta(days=REFRESH_DAYS), last_used_at=now))
         if result.rowcount != 1:
             db.rollback()
-            raise HTTPException(status_code=401, detail="Token de renovação inválido ou já utilizado.")
+            raise HTTPException(status_code=401, detail="Sessão inválida ou já renovada.")
     db.commit()
-    return TokenPair(access_token=create_access_token(user.id, session_id, user.role),
-                     refresh_token=refresh, user=user)
+    pair = TokenPair(access_token=create_access_token(user.id, session_id, user.role), user=user)
+    return pair, refresh, session_id
+
+
+def _complete_login(response: Response, db: Session, user: User) -> TokenPair:
+    pair, refresh, session_id = _issue(db, user)
+    _set_session_cookies(response, refresh, session_id)
+    return pair
+
 
 @router.post("/register", response_model=TokenPair, status_code=201)
-def register(payload: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
+def register(payload: RegisterRequest, request: Request, response: Response,
+             db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
     enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
     user = User(email=email, display_name=payload.display_name.strip(),
@@ -52,13 +100,15 @@ def register(payload: RegisterRequest, request: Request, db: Annotated[Session, 
     db.add(user)
     try:
         db.flush()
-        return _issue(db, user)
+        return _complete_login(response, db, user)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Não foi possível criar a conta com esses dados.") from exc
 
+
 @router.post("/login", response_model=TokenPair)
-def login(payload: LoginRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
+def login(payload: LoginRequest, request: Request, response: Response,
+          db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
     enforce_auth_rate_limit(request, action="login", identity=email, limit=10, window_seconds=60, ip_limit=60, ip_window_seconds=60)
     user = db.scalar(select(User).where(User.email == email))
@@ -67,34 +117,55 @@ def login(payload: LoginRequest, request: Request, db: Annotated[Session, Depend
                             headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
-    return _issue(db, user)
+    return _complete_login(response, db, user)
+
 
 @router.post("/refresh", response_model=TokenPair)
-def refresh(payload: RefreshRequest, request: Request, db: Annotated[Session, Depends(get_db)]):
-    old_hash = token_digest(payload.refresh_token)
+def refresh(request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
+    _require_allowed_origin(request)
+    refresh_token = request.cookies.get(_REFRESH_COOKIE)
+    csrf_cookie = request.cookies.get(_CSRF_COOKIE)
+    csrf_header = request.headers.get("x-csrf-token")
+    if not refresh_token or not csrf_cookie or not csrf_header:
+        _clear_session_cookies(response)
+        raise HTTPException(status_code=401, detail="Sessão ou proteção CSRF ausente.")
+    if not __import__("hmac").compare_digest(csrf_cookie, csrf_header):
+        raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
+    old_hash = token_digest(refresh_token)
     enforce_auth_rate_limit(request, action="refresh", identity=old_hash, limit=30, window_seconds=60, ip_limit=120, ip_window_seconds=60)
     now = utcnow()
     session = db.scalar(select(AuthSession).where(
         AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
     if session is None:
+        _clear_session_cookies(response)
         raise HTTPException(status_code=401, detail="Token de renovação inválido ou já utilizado.")
+    if not verify_csrf_token(csrf_cookie, session.id):
+        _clear_session_cookies(response)
+        raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
     expiry = session.expires_at
     if expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=now.tzinfo)
     if expiry <= now:
         session.revoked_at = now
         db.commit()
+        _clear_session_cookies(response)
         raise HTTPException(status_code=401, detail="Sessão expirada.")
     user = db.scalar(select(User).where(User.id == session.user_id, User.is_active.is_(True)))
     if user is None:
         session.revoked_at = now
         db.commit()
+        _clear_session_cookies(response)
         raise HTTPException(status_code=401, detail="Sessão inválida.")
-    return _issue(db, user, session.id, old_hash)
+    pair, new_refresh, session_id = _issue(db, user, session.id, old_hash)
+    _set_session_cookies(response, new_refresh, session_id)
+    return pair
+
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+def logout(response: Response,
+           credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
            db: Annotated[Session, Depends(get_db)]):
+    _clear_session_cookies(response)
     if credentials is None:
         raise HTTPException(status_code=401, detail="Autenticação necessária.")
     try:
@@ -107,6 +178,7 @@ def logout(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_
     session.revoked_at = utcnow()
     db.commit()
     return None
+
 
 @router.get("/me", response_model=UserRead)
 def me(user: Annotated[User, Depends(get_current_user)]):
