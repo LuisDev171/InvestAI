@@ -19,9 +19,9 @@ A frontend-only storage change is insufficient: cookie transport changes browser
 2. Keep access JWTs in the login/register/refresh response body and in frontend memory only. Never put access tokens in cookies or browser persistent storage.
 3. Remove refresh tokens from all JSON response schemas and request bodies. Login and registration set the refresh cookie; refresh reads it; logout revokes the session and clears it.
 4. Protect cookie-authenticated refresh with a signed double-submit CSRF token:
-   - A random nonce is signed with an HMAC key derived from the server secret using a dedicated domain separator and bound to the refresh session ID.
+   - A random nonce is signed with an HMAC key derived from the server secret using a dedicated domain separator and bound to both the refresh session ID and the current refresh-token digest, so a token from an earlier rotation becomes invalid.
    - The CSRF token is returned in a non-HttpOnly, host-only cookie at `Path=/` so the frontend document can read it, and must be echoed in `X-CSRF-Token`. The refresh cookie remains restricted to `Path=/api/v1/auth`.
-   - Compare cookie/header values in constant time and validate the HMAC against the session identified by the refresh cookie.
+   - Compare cookie/header values in constant time and validate the HMAC against the session identified by the refresh cookie and its current refresh-token digest.
    - Validate the request Origin against the explicit configured CORS origin allowlist. Missing or untrusted Origin is rejected for browser refresh.
    - Rotate the CSRF token whenever the refresh token rotates. Clear both cookies on logout and invalid/expired refresh.
 5. Enable credentialed CORS only for the existing explicit origin allowlist. Never use wildcard origins with credentials. Continue allowing Authorization and Content-Type; add X-CSRF-Token.
