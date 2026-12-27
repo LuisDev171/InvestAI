@@ -45,14 +45,14 @@ def _set_session_cookies(response: Response, refresh_token: str, session_id: str
     response.set_cookie(_refresh_cookie_name(), refresh_token, **options)
     response.set_cookie(_CSRF_COOKIE, issue_csrf_token(session_id),
                         httponly=False, secure=options["secure"], samesite="lax",
-                        path=options["path"], max_age=options["max_age"])
+                        path="/", max_age=options["max_age"])
 
 
 def _clear_session_cookies(response: Response) -> None:
     options = _cookie_options()
     response.delete_cookie(_refresh_cookie_name(), path=options["path"], secure=options["secure"],
                            httponly=True, samesite="lax")
-    response.delete_cookie(_CSRF_COOKIE, path=options["path"], secure=options["secure"],
+    response.delete_cookie(_CSRF_COOKIE, path="/", secure=options["secure"],
                            httponly=False, samesite="lax")
 
 
