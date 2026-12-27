@@ -78,8 +78,10 @@ def test_postgres_refresh_cookie_can_only_rotate_once_under_concurrency():
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: attempt(), range(2)))
-        successes = [item for item in results if not isinstance(item, int)]
-        failures = [item for item in results if isinstance(item, int)]
+        from fastapi.responses import JSONResponse
+        successes = [item for item in results if not isinstance(item, (int, JSONResponse))]
+        failures = [item.status_code if isinstance(item, JSONResponse) else item
+                    for item in results if isinstance(item, (int, JSONResponse))]
         assert len(successes) == 1, results
         assert failures == [401], results
     finally:
