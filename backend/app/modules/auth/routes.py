@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import uuid4
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -54,6 +55,12 @@ def _clear_session_cookies(response: Response) -> None:
                            httponly=True, samesite="lax")
     response.delete_cookie(_CSRF_COOKIE, path="/", secure=options["secure"],
                            httponly=False, samesite="lax")
+
+
+def _cleared_error(status_code: int, detail: str) -> JSONResponse:
+    result = JSONResponse(status_code=status_code, content={"detail": detail})
+    _clear_session_cookies(result)
+    return result
 
 
 def _require_allowed_origin(request: Request) -> None:
@@ -130,8 +137,7 @@ def refresh(request: Request, response: Response, db: Annotated[Session, Depends
     csrf_cookie = request.cookies.get(_CSRF_COOKIE)
     csrf_header = request.headers.get("x-csrf-token")
     if not refresh_token or not csrf_cookie or not csrf_header:
-        _clear_session_cookies(response)
-        raise HTTPException(status_code=401, detail="Sessão ou proteção CSRF ausente.")
+        return _cleared_error(401, "Sessão ou proteção CSRF ausente.")
     import hmac
     if not hmac.compare_digest(csrf_cookie, csrf_header):
         raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
@@ -141,8 +147,7 @@ def refresh(request: Request, response: Response, db: Annotated[Session, Depends
     session = db.scalar(select(AuthSession).where(
         AuthSession.refresh_token_hash == old_hash, AuthSession.revoked_at.is_(None)))
     if session is None:
-        _clear_session_cookies(response)
-        raise HTTPException(status_code=401, detail="Token de renovação inválido ou já utilizado.")
+        return _cleared_error(401, "Token de renovação inválido ou já utilizado.")
     if not verify_csrf_token(csrf_cookie, session.id):
         _clear_session_cookies(response)
         raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
@@ -152,14 +157,12 @@ def refresh(request: Request, response: Response, db: Annotated[Session, Depends
     if expiry <= now:
         session.revoked_at = now
         db.commit()
-        _clear_session_cookies(response)
-        raise HTTPException(status_code=401, detail="Sessão expirada.")
+        return _cleared_error(401, "Sessão expirada.")
     user = db.scalar(select(User).where(User.id == session.user_id, User.is_active.is_(True)))
     if user is None:
         session.revoked_at = now
         db.commit()
-        _clear_session_cookies(response)
-        raise HTTPException(status_code=401, detail="Sessão inválida.")
+        return _cleared_error(401, "Sessão inválida.")
     pair, new_refresh, session_id = _issue(db, user, session.id, old_hash)
     _set_session_cookies(response, new_refresh, session_id)
     return pair
