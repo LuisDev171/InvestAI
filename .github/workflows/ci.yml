@@ -211,6 +211,12 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/health
           curl --fail --silent http://127.0.0.1:8080/healthz
           curl --fail --silent http://127.0.0.1:8080/ | grep -q '<div id="root">'
-          curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi 'X-Content-Type-Options: nosniff'
+          HEADERS="$(curl --fail --silent --head http://127.0.0.1:8080/)"
+          printf '%s' "$HEADERS" | grep -qi 'X-Content-Type-Options: nosniff'
+          printf '%s' "$HEADERS" | grep -Fqi "connect-src 'self' https://api.invalid"
+          ! printf '%s' "$HEADERS" | grep -Eqi "connect-src[^;]*https:[; ]"
+          printf '%s' "$HEADERS" | grep -qi "object-src 'none'"
+          printf '%s' "$HEADERS" | grep -qi "frame-ancestors 'none'"
+          printf '%s' "$HEADERS" | grep -qi "script-src 'self'"
           test "$(docker exec investai-api-ci id -u)" != "0"
           test "$(docker exec investai-web-ci id -u)" != "0"
