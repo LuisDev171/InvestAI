@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://investai:change-this-local-password@localhost:5432/investai"
     redis_url: str = "redis://localhost:6379/0"
     allowed_provider_hosts: str = ""
+    cors_origins: str = "http://localhost:5173"
     auth_secret_key: str = "development-only-change-this-secret-key-32-bytes-minimum"
     model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8",
                                       case_sensitive=False, extra="ignore")
@@ -36,10 +37,16 @@ class Settings(BaseSettings):
             )
             if placeholder:
                 raise ValueError("AUTH_SECRET_KEY de exemplo não pode ser usada em produção.")
+            origins = self.cors_origin_list()
+            if not origins or "*" in origins or any(not origin.startswith("https://") for origin in origins):
+                raise ValueError("CORS_ORIGINS em produção deve conter somente origens HTTPS explícitas.")
         return self
 
     def provider_host_allowlist(self) -> frozenset[str]:
         return frozenset(host.strip() for host in self.allowed_provider_hosts.split(",") if host.strip())
+
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
 
 @lru_cache
 def get_settings() -> Settings:

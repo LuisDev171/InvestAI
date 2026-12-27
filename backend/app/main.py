@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes.auth import router as auth_router
 from app.api.routes.health import router as health_router
 from app.api.routes.metrics import router as metrics_router
@@ -15,6 +16,11 @@ app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.app_debug
               description="API da plataforma InvestAI para análise e simulação financeira.",
               lifespan=application_lifespan)
 app.add_middleware(ObservabilityMiddleware)
+# Bearer-token auth does not require cookie credentials. Keep origins explicit.
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list(),
+                   allow_credentials=False, allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+                   allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Request-ID"],
+                   max_age=600)
 app.include_router(health_router)
 app.include_router(metrics_router)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
