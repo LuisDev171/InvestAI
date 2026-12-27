@@ -20,11 +20,14 @@ def client():
         finally:
             db.close()
     app.dependency_overrides[get_db] = override_db
+    app.state.auth_test_session_factory = factory
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+        if hasattr(app.state, "auth_test_session_factory"):
+            delattr(app.state, "auth_test_session_factory")
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
@@ -43,9 +46,17 @@ def test_register_hashes_password_and_returns_access_and_refresh_tokens(client):
     assert body["token_type"] == "bearer"
     assert body["user"]["role"] == "USER"
     assert "password" not in body["user"] and "password_hash" not in body["user"]
-    from app.models.user import User
-    from app.database.session import SessionLocal
-    # The fixture DB is isolated; the persisted credential is verified via login.
+    from sqlalchemy import select
+    from app.models.user import User, AuthSession
+    from app.security.tokens import token_digest
+    with app.state.auth_test_session_factory() as db:
+        user = db.scalar(select(User).where(User.email == body["user"]["email"]))
+        session = db.scalar(select(AuthSession).where(AuthSession.user_id == user.id))
+        assert user.password_hash != "A-very-long-test-password-2026"
+        assert user.password_hash.startswith("$argon2id$")
+        assert session.refresh_token_hash == token_digest(body["refresh_token"])
+        assert session.refresh_token_hash != body["refresh_token"]
+    # Verify that the stored Argon2id hash can authenticate the same account.
     login = client.post("/api/v1/auth/login", json={
         "email": body["user"]["email"], "password": "A-very-long-test-password-2026"
     })
@@ -164,3 +175,25 @@ def test_each_user_receives_only_own_profile(client):
     assert first_profile.json()["id"] != second_profile.json()["id"]
     assert first_profile.json()["email"] == "first-user@example.com"
     assert second_profile.json()["email"] == "second-user@example.com"
+
+def test_expired_access_token_and_cross_user_session_binding_are_rejected(client):
+    from datetime import datetime, timedelta, timezone
+    import jwt
+    from app.core.config import get_settings
+    from app.security.tokens import create_access_token, decode_access_token
+    first = register(client, "session-owner@example.com").json()
+    second = register(client, "different-user@example.com").json()
+    first_claims = decode_access_token(first["access_token"])
+    second_claims = decode_access_token(second["access_token"])
+    expired_claims = dict(first_claims)
+    expired_claims["exp"] = datetime.now(timezone.utc) - timedelta(minutes=1)
+    expired = jwt.encode(expired_claims, get_settings().auth_secret_key, algorithm="HS256")
+    assert client.get("/api/v1/auth/me", headers={
+        "Authorization": f"Bearer {expired}"
+    }).status_code == 401
+    mismatched_session = create_access_token(
+        int(second_claims["sub"]), first_claims["sid"], "USER"
+    )
+    assert client.get("/api/v1/auth/me", headers={
+        "Authorization": f"Bearer {mismatched_session}"
+    }).status_code == 401
