@@ -11,6 +11,8 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - investai_postgres_data:/var/lib/postgresql/data
+    networks:
+      - data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-investai} -d ${POSTGRES_DB:-investai}"]
       interval: 10s
@@ -25,6 +27,8 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - investai_redis_data:/data
+    networks:
+      - data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -44,8 +48,13 @@ services:
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-local-only-change-this-secret-key-32-bytes}
       REFRESH_COOKIE_SECURE: "false"
       CORS_ORIGINS: http://localhost:8080
+      FORWARDED_ALLOW_IPS: 172.30.250.2
     expose:
       - "8000"
+    networks:
+      data:
+      proxy:
+        ipv4_address: 172.30.250.3
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,9 +76,19 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
+    networks:
+      proxy:
+        ipv4_address: 172.30.250.2
     depends_on:
       api:
         condition: service_healthy
+
+networks:
+  data:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/29
 
 volumes:
   investai_postgres_data:
