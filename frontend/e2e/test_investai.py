@@ -9,7 +9,8 @@ PASSWORD = "E2E-Strong-Password-2026!"
 
 
 def email(label: str) -> str:
-    return f"{label}-{uuid.uuid4().hex[:12]}@example.test"
+    # Use a reserved example.com address with a syntactically valid public TLD.
+    return f"{label}-{uuid.uuid4().hex[:12]}@example.com"
 
 
 def main() -> None:
