@@ -22,8 +22,11 @@ from app.security.tokens import create_access_token, decode_access_token, new_re
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 _bearer = HTTPBearer(auto_error=False)
-_REFRESH_COOKIE = "__Secure-investai_refresh"
 _CSRF_COOKIE = "investai_csrf"
+
+
+def _refresh_cookie_name() -> str:
+    return "__Secure-investai_refresh" if get_settings().refresh_cookie_secure else "investai_refresh"
 
 
 def _cookie_options() -> dict:
@@ -39,7 +42,7 @@ def _cookie_options() -> dict:
 
 def _set_session_cookies(response: Response, refresh_token: str, session_id: str) -> None:
     options = _cookie_options()
-    response.set_cookie(_REFRESH_COOKIE, refresh_token, **options)
+    response.set_cookie(_refresh_cookie_name(), refresh_token, **options)
     response.set_cookie(_CSRF_COOKIE, issue_csrf_token(session_id),
                         httponly=False, secure=options["secure"], samesite="lax",
                         path=options["path"], max_age=options["max_age"])
@@ -47,7 +50,7 @@ def _set_session_cookies(response: Response, refresh_token: str, session_id: str
 
 def _clear_session_cookies(response: Response) -> None:
     options = _cookie_options()
-    response.delete_cookie(_REFRESH_COOKIE, path=options["path"], secure=options["secure"],
+    response.delete_cookie(_refresh_cookie_name(), path=options["path"], secure=options["secure"],
                            httponly=True, samesite="lax")
     response.delete_cookie(_CSRF_COOKIE, path=options["path"], secure=options["secure"],
                            httponly=False, samesite="lax")
@@ -123,13 +126,14 @@ def login(payload: LoginRequest, request: Request, response: Response,
 @router.post("/refresh", response_model=TokenPair)
 def refresh(request: Request, response: Response, db: Annotated[Session, Depends(get_db)]):
     _require_allowed_origin(request)
-    refresh_token = request.cookies.get(_REFRESH_COOKIE)
+    refresh_token = request.cookies.get(_refresh_cookie_name())
     csrf_cookie = request.cookies.get(_CSRF_COOKIE)
     csrf_header = request.headers.get("x-csrf-token")
     if not refresh_token or not csrf_cookie or not csrf_header:
         _clear_session_cookies(response)
         raise HTTPException(status_code=401, detail="Sessão ou proteção CSRF ausente.")
-    if not __import__("hmac").compare_digest(csrf_cookie, csrf_header):
+    import hmac
+    if not hmac.compare_digest(csrf_cookie, csrf_header):
         raise HTTPException(status_code=403, detail="Validação CSRF inválida.")
     old_hash = token_digest(refresh_token)
     enforce_auth_rate_limit(request, action="refresh", identity=old_hash, limit=30, window_seconds=60, ip_limit=120, ip_window_seconds=60)
