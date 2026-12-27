@@ -65,6 +65,8 @@ def main() -> None:
         expect(page.get_by_text("E2E01", exact=True)).to_be_visible()
         page.get_by_role("button", name="Remover E2E01").click()
         expect(page.get_by_text("Ativo removido da watchlist.")).to_be_visible()
+        page.get_by_label("Adicionar ativo").select_option(label="E2E01 · Ativo de teste E2E")
+        expect(page.get_by_text("Ativo adicionado à watchlist.")).to_be_visible()
 
         # Reload exercises refresh-token restoration and /auth/me.
         page.reload(wait_until="networkidle")
@@ -72,6 +74,14 @@ def main() -> None:
         expect(page.get_by_text("Conta Primária E2E")).to_be_visible()
 
         # Logout revokes the session and returns to the login screen.
+        page.get_by_role("button", name="Sair").click()
+        expect(page.get_by_role("heading", name="Acesse o InvestAI")).to_be_visible()
+
+        # Login is exercised independently from registration.
+        page.get_by_label("E-mail").fill(first_email)
+        page.get_by_label("Senha").fill(PASSWORD)
+        page.get_by_role("button", name="Entrar").click()
+        expect(page.get_by_role("heading", name="Seu panorama financeiro")).to_be_visible()
         page.get_by_role("button", name="Sair").click()
         expect(page.get_by_role("heading", name="Acesse o InvestAI")).to_be_visible()
 
