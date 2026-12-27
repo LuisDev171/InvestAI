@@ -96,7 +96,12 @@ def test_me_requires_valid_bearer_token_and_logout_revokes_session(client):
     assert client.get("/api/v1/auth/me").status_code == 401
     headers = {"Authorization": f"Bearer {access}"}
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
-    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+    logout = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout.status_code == 204
+    assert "investai_refresh=" in ";".join(logout.headers.get_list("set-cookie"))
+    assert "investai_csrf=" in ";".join(logout.headers.get_list("set-cookie"))
+    assert client.cookies.get("investai_refresh") is None
+    assert client.cookies.get("investai_csrf") is None
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
 
 def test_refresh_rotates_token_and_old_refresh_token_cannot_be_reused(client):
@@ -286,3 +291,18 @@ def test_refresh_csrf_value_rotates_with_refresh_token(client):
     assert relogin.status_code == 200
     assert relogin.cookies.get("investai_refresh")
     assert relogin.cookies.get("investai_csrf")
+
+
+def test_failed_logout_clears_refresh_and_csrf_cookies(client):
+    created = register(client)
+    assert created.cookies.get("investai_refresh")
+    assert created.cookies.get("investai_csrf")
+    response = client.post("/api/v1/auth/logout", headers={
+        "Authorization": "Bearer invalid-token"
+    })
+    assert response.status_code == 401
+    assert client.cookies.get("investai_refresh") is None
+    assert client.cookies.get("investai_csrf") is None
+    set_cookie = ";".join(response.headers.get_list("set-cookie"))
+    assert "investai_refresh=" in set_cookie
+    assert "investai_csrf=" in set_cookie
