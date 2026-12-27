@@ -48,7 +48,7 @@ docker run --rm --network "$NETWORK" \
 VALUE="$(docker exec "$DB_CONTAINER" psql -At -U investai -d investai_restore_test -c 'SELECT value FROM backup_probe WHERE id = 1')"
 test "$VALUE" = "restore-ok"
 
-printf 'corrupt' >> "$BACKUP_FILE"
+docker run --rm -v "$BACKUP_DIR:/backups" postgres:16-alpine sh -c "printf 'corrupt' >> /backups/$(basename "$BACKUP_FILE")"
 if docker run --rm --network "$NETWORK" \
   -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
   -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
