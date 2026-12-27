@@ -92,3 +92,32 @@ jobs:
       - run: npm run build
       - name: Enforce dependency security audit
         run: npm audit --audit-level=moderate
+
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend runtime image
+        run: docker build --pull -t investai-api:ci ./backend
+      - name: Build frontend runtime image
+        run: docker build --pull --build-arg VITE_API_BASE_URL=https://api.invalid/api/v1 -t investai-web:ci ./frontend
+      - name: Verify runtime images as non-root and smoke test HTTP
+        run: |
+          set -eu
+          docker run -d --name investai-api-ci -p 127.0.0.1:8000:8000 investai-api:ci
+          docker run -d --name investai-web-ci -p 127.0.0.1:8080:8080 investai-web:ci
+          trap 'docker rm -f investai-api-ci investai-web-ci >/dev/null 2>&1 || true' EXIT
+          test "$(docker inspect --format '{{.Config.User}}' investai-api-ci)" != ""
+          test "$(docker inspect --format '{{.Config.User}}' investai-web-ci)" != ""
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health >/dev/null && curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          curl --fail --silent http://127.0.0.1:8080/healthz
+          curl --fail --silent http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi 'X-Content-Type-Options: nosniff'
+          test "$(docker exec investai-api-ci id -u)" != "0"
+          test "$(docker exec investai-web-ci id -u)" != "0"
