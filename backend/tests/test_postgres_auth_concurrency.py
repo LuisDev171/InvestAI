@@ -61,7 +61,7 @@ def test_postgres_refresh_cookie_can_only_rotate_once_under_concurrency():
         db.add(AuthSession(id=session_id, user_id=user.id, refresh_token_hash=token_digest(raw_token),
                            expires_at=utcnow() + timedelta(days=1)))
         user_id = user.id
-    csrf_token = issue_csrf_token(session_id)
+    csrf_token = issue_csrf_token(session_id, raw_token)
     barrier = Barrier(2)
 
     def attempt():
