@@ -36,6 +36,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       TEST_POSTGRES_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       REDIS_URL: redis://localhost:6379/15
+      AUTH_SECRET_KEY: ci-only-signing-secret-key-at-least-32-bytes
     defaults:
       run:
         working-directory: backend

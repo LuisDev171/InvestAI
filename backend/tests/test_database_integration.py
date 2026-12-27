@@ -1,12 +1,14 @@
 """Integration checks against the PostgreSQL service used by CI."""
 
 from uuid import uuid4
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, text
 from sqlalchemy.exc import IntegrityError
 
+from app.api.dependencies.auth import get_current_user
 from app.database.session import SessionLocal, engine, get_db
 from app.main import app
 from app.models.asset import Asset
@@ -20,7 +22,7 @@ def test_postgres_connection_and_migrated_tables() -> None:
         ).scalars())
 
     assert current_database == "investai"
-    assert {"users", "data_sources", "assets", "market_quotes", "alembic_version"}.issubset(tables)
+    assert {"users", "auth_sessions", "data_sources", "assets", "market_quotes", "alembic_version"}.issubset(tables)
 
 
 def test_asset_ticker_market_unique_constraint_is_enforced() -> None:
@@ -60,6 +62,7 @@ def test_asset_api_create_patch_and_deactivate_on_postgres() -> None:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
     try:
         with TestClient(app) as client:
             created = client.post(
@@ -87,6 +90,7 @@ def test_asset_api_create_patch_and_deactivate_on_postgres() -> None:
             assert deactivated.json()["is_active"] is False
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         with SessionLocal() as db:
             db.execute(delete(Asset).where(Asset.ticker == ticker))
             db.commit()
@@ -112,6 +116,7 @@ def test_market_quote_migration_and_api_on_postgres() -> None:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
     try:
         with TestClient(app) as client:
             source_response = client.post("/api/v1/data-sources", json={"name": source_name, "provider_type": "MOCK"})
@@ -126,6 +131,7 @@ def test_market_quote_migration_and_api_on_postgres() -> None:
             assert quote_response.json()["value"] == "987.1234567890"
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         with SessionLocal() as db:
             if quote_id is not None:
                 db.execute(delete(MarketQuote).where(MarketQuote.id == quote_id))

@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from redis import Redis
 import pytest
 
+from types import SimpleNamespace
+from app.api.dependencies.auth import get_current_user
 from app.main import app
 from app.security.provider_resilience import RedisProviderResilience
 
@@ -129,13 +131,18 @@ def test_http_request_has_server_generated_correlation_id_and_safe_log(caplog) -
     assert "duration_seconds" in record
 
 
-def test_metrics_endpoint_exposes_prometheus_metrics() -> None:
+def test_metrics_endpoint_requires_admin_and_exposes_prometheus_metrics() -> None:
     client.get("/health")
-    response = client.get("/metrics")
-    assert response.status_code == 200
-    assert "text/plain" in response.headers["content-type"]
-    assert "investai_http_requests_total" in response.text
-    assert "investai_http_request_duration_seconds" in response.text
+    assert client.get("/metrics").status_code == 401
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
+    try:
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert "text/plain" in response.headers["content-type"]
+        assert "investai_http_requests_total" in response.text
+        assert "investai_http_request_duration_seconds" in response.text
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
 
 
 def test_unknown_route_returns_not_found() -> None:

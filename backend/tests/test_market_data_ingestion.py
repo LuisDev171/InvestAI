@@ -14,6 +14,8 @@ from redis import Redis
 
 from app.api.dependencies.provider_resilience import get_provider_resilience
 from app.database.base import Base
+from types import SimpleNamespace
+from app.api.dependencies.auth import get_current_user
 from app.database.session import get_db
 from app.main import app
 from app.integrations.market_data.base import ProviderError, ProviderObservation
@@ -68,6 +70,7 @@ def client():
 
     guard = FakeProviderResilience()
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="ADMIN")
     app.dependency_overrides[get_provider_resilience] = lambda: guard
     try:
         with TestClient(app) as test_client:
@@ -75,6 +78,7 @@ def client():
             yield test_client, guard
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         app.dependency_overrides.pop(get_provider_resilience, None)
         if hasattr(app.state, "test_engine"):
             delattr(app.state, "test_engine")
