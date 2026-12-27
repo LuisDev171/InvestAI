@@ -115,3 +115,36 @@ O arquivo `.env` deve ficar fora do controle de versão. Não use os valores de 
 ## Limitações conhecidas
 
 A CI constrói as imagens e verifica o encaminhamento HTTP do Nginx para um upstream controlado, além de conferir o bundle SPA e a execução sem root. Os testes de proxy verificam a confiança em cabeçalhos encaminhados. O novo teste de backup usa um PostgreSQL descartável, valida checksum e restaura em outro banco descartável; ele não valida storage remoto, criptografia gerenciada, RPO/RTO ou recuperação de um ambiente real. Ainda é necessário provisionar serviços isolados, secrets, DNS/TLS, políticas de rede, alertas e executar jornadas de navegador por HTTPS no ambiente escolhido. Nenhuma implantação pública é feita por este marco.
+
+
+## Configuração segura do perfil staging
+
+O arquivo `docker-compose.staging.yml` é uma sobreposição obrigatória para qualquer execução de staging. Ele substitui os valores locais de desenvolvimento por variáveis obrigatórias, define `APP_ENV=staging`, desativa debug e exige cookies Secure. Não use o perfil de desenvolvimento como substituto.
+
+Forneça as variáveis no ambiente de implantação ou em um arquivo de variáveis protegido, fora do repositório:
+
+- `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD`;
+- `DATABASE_URL` com credenciais URL-encoded e host `postgres`;
+- `REDIS_URL` apontando para o Redis privado do ambiente;
+- `AUTH_SECRET_KEY` com pelo menos 32 bytes aleatórios, exclusivo do ambiente;
+- `CORS_ORIGINS` contendo somente origens HTTPS explícitas, separadas por vírgula.
+
+Exemplo de validação da configuração (com as variáveis já fornecidas pelo secret manager):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.staging.yml \
+  --profile application --profile backup config --quiet
+```
+
+Para iniciar após a revisão da configuração e provisionamento de TLS/rede:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.staging.yml \
+  --profile application up -d
+```
+
+O overlay usa interpolação obrigatória do Compose (`:`-`) para falhar se uma variável estiver ausente. A validação Pydantic também rejeita em staging/produção chaves de exemplo, senhas de banco conhecidas como padrão, SQLite, debug habilitado, cookies sem Secure e origens CORS que não sejam origens HTTPS válidas. A senha embutida em `DATABASE_URL` deve estar percent-encoded se contiver caracteres reservados da URL.
+
+O `.env.example` e os valores padrão do Compose continuam destinados somente ao desenvolvimento local. Não copie esses valores para staging. Não coloque segredos em arquivos versionados, argumentos de build, imagens, logs ou artefatos de CI. Em ambientes reais, prefira injeção direta pelo secret manager/orquestrador e restrinja leitura das variáveis ao processo que precisa delas.
+
+Esta etapa valida a presença e a forma das configurações; ela não provisiona nem armazena segredos no GitHub, não configura um secret manager e não publica o serviço. A rotação de credenciais, política de acesso e auditoria do provedor de segredos devem ser configuradas no ambiente de hospedagem.
