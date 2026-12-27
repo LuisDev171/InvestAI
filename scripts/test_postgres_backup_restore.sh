@@ -18,10 +18,10 @@ docker run -d --name "$DB_CONTAINER" --network "$NETWORK" \
   -e POSTGRES_DB=investai postgres:16-alpine >/dev/null
 
 for attempt in $(seq 1 40); do
-  if docker exec "$DB_CONTAINER" pg_isready -U investai -d investai >/dev/null 2>&1; then break; fi
+  if docker exec "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -At -U investai -d investai -c 'SELECT 1' >/dev/null 2>&1; then break; fi
   sleep 1
 done
-docker exec "$DB_CONTAINER" pg_isready -U investai -d investai >/dev/null
+docker exec "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -At -U investai -d investai -c 'SELECT 1' >/dev/null
 
 docker exec "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U investai -d investai \
   -c 'CREATE TABLE backup_probe (id integer PRIMARY KEY, value text NOT NULL)' \
