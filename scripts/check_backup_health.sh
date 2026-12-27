@@ -7,6 +7,10 @@ MAX_AGE_MINUTES="${BACKUP_MAX_AGE_MINUTES:-1500}"
 case "$MAX_AGE_MINUTES" in
   ''|*[!0-9]*|0) echo "BACKUP_MAX_AGE_MINUTES deve ser um inteiro positivo." >&2; exit 2 ;;
 esac
+if [ "${#MAX_AGE_MINUTES}" -gt 6 ] || [ "$MAX_AGE_MINUTES" -gt 525600 ]; then
+  echo "BACKUP_MAX_AGE_MINUTES não pode exceder 525600." >&2
+  exit 2
+fi
 
 LATEST=""
 for candidate in "$BACKUP_DIR"/investai-*.dump; do
