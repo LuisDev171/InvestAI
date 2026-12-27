@@ -21,7 +21,9 @@ O request ID é criado pelo servidor em cada requisição; valores enviados pelo
 - Não exponha `/metrics` diretamente à internet. Restrinja também o acesso de rede e monitore tentativas de acesso não autorizado.
 - Configure o coletor para enviar os logs do processo para armazenamento central com retenção e acesso restritos.
 - Alertas iniciais sugeridos: aumento sustentado de respostas 5xx, p95 de latência, indisponibilidade de Redis/PostgreSQL e ausência de scrape.
-- Não há exporter PostgreSQL/Redis nem sistema de alertas provisionado neste marco; readiness Redis continua em `/ready`.
+- O contêiner `postgres-backup` expõe estado `healthy/unhealthy` verificando a idade do backup mais recente e seu checksum SHA-256. O limite padrão é 1500 minutos (`BACKUP_MAX_AGE_MINUTES`), ligeiramente superior ao intervalo diário padrão.
+- O healthcheck detecta ausência, atraso ou corrupção do último backup, mas o estado do Docker não envia alertas por si só. O orquestrador/monitor externo precisa coletar e encaminhar a transição para `unhealthy`.
+- Não há exporter PostgreSQL/Redis nem sistema de alertas provisionado neste marco; readiness da API continua em `/ready`.
 
 ## Limites deste marco
 
