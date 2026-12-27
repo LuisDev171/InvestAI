@@ -30,8 +30,12 @@ class Settings(BaseSettings):
     def validate_auth_secret(self):
         if len(self.auth_secret_key.encode("utf-8")) < 32:
             raise ValueError("AUTH_SECRET_KEY deve possuir ao menos 32 bytes.")
-        if self.app_env.lower() in {"production", "prod"} and self.auth_secret_key.startswith("development-only"):
-            raise ValueError("AUTH_SECRET_KEY forte deve ser configurada em produção.")
+        if self.app_env.lower() in {"production", "prod"}:
+            placeholder = self.auth_secret_key.lower().startswith(
+                ("development-only", "replace-with-", "change-this", "your-secret")
+            )
+            if placeholder:
+                raise ValueError("AUTH_SECRET_KEY de exemplo não pode ser usada em produção.")
         return self
 
     def provider_host_allowlist(self) -> frozenset[str]:
