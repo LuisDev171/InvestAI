@@ -37,7 +37,7 @@ def main() -> None:
         page.get_by_label("Nome da carteira").fill("Carteira privada E2E")
         page.get_by_label("Descrição (opcional)").fill("Não deve aparecer para outra conta.")
         page.get_by_role("button", name="Salvar carteira").click()
-        expect(page.get_by_text("Carteira privada E2E")).to_be_visible()
+        expect(page.get_by_role("heading", name="Carteira privada E2E")).to_be_visible()
 
         # Simulated buy/sell operations and the resulting history/position.
         page.get_by_role("button", name="Nova operação").click()
