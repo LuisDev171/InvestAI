@@ -1,5 +1,7 @@
 """Typed application settings loaded from environment variables."""
 from functools import lru_cache
+from urllib.parse import urlsplit
+
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,7 +23,6 @@ class Settings(BaseSettings):
     @field_validator("redis_url")
     @classmethod
     def validate_redis_url(cls, value: str) -> str:
-        from urllib.parse import urlsplit
         parsed = urlsplit(value)
         if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
             raise ValueError("REDIS_URL deve usar redis:// ou rediss:// e informar um host.")
@@ -30,20 +31,42 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def validate_auth_secret(self):
+    def validate_environment_security(self):
+        environment = self.app_env.strip().lower()
         if len(self.auth_secret_key.encode("utf-8")) < 32:
             raise ValueError("AUTH_SECRET_KEY deve possuir ao menos 32 bytes.")
-        if self.app_env.lower() in {"production", "prod"}:
-            placeholder = self.auth_secret_key.lower().startswith(
-                ("development-only", "replace-with-", "change-this", "your-secret")
+
+        if environment in {"staging", "production", "prod"}:
+            placeholder_prefixes = (
+                "development-only", "replace-with-", "change-this",
+                "your-secret", "local-only",
             )
-            if placeholder:
-                raise ValueError("AUTH_SECRET_KEY de exemplo não pode ser usada em produção.")
-            origins = self.cors_origin_list()
-            if not origins or "*" in origins or any(not origin.startswith("https://") for origin in origins):
-                raise ValueError("CORS_ORIGINS em produção deve conter somente origens HTTPS explícitas.")
+            if self.auth_secret_key.strip().lower().startswith(placeholder_prefixes):
+                raise ValueError("AUTH_SECRET_KEY de exemplo/local não pode ser usada em staging ou produção.")
+            if self.app_debug:
+                raise ValueError("APP_DEBUG deve ser false em staging e produção.")
             if not self.refresh_cookie_secure:
-                raise ValueError("REFRESH_COOKIE_SECURE deve ser true em produção.")
+                raise ValueError("REFRESH_COOKIE_SECURE deve ser true em staging e produção.")
+
+            origins = self.cors_origin_list()
+            if not origins:
+                raise ValueError("CORS_ORIGINS deve conter ao menos uma origem HTTPS explícita.")
+            for origin in origins:
+                parsed = urlsplit(origin)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                        or parsed.password or parsed.path or parsed.query or parsed.fragment):
+                    raise ValueError("CORS_ORIGINS em staging e produção deve conter somente origens HTTPS válidas.")
+
+            database = urlsplit(self.database_url)
+            if database.scheme not in {"postgresql", "postgresql+psycopg"} or not database.hostname:
+                raise ValueError("DATABASE_URL deve apontar para PostgreSQL em staging e produção.")
+            if not database.username or not database.password:
+                raise ValueError("DATABASE_URL deve conter credenciais fornecidas pelo ambiente.")
+            if database.password.lower() in {
+                "change-this-local-password", "password", "postgres", "investai_ci_password",
+            }:
+                raise ValueError("DATABASE_URL contém uma senha padrão ou de exemplo.")
+
         return self
 
     def provider_host_allowlist(self) -> frozenset[str]:
