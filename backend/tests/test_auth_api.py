@@ -110,9 +110,10 @@ def test_refresh_rotates_token_and_old_refresh_token_cannot_be_reused(client):
     second = rotated.cookies.get("investai_refresh")
     assert second and second != first
     assert "refresh_token" not in rotated.json()
+    rotated_csrf = rotated.cookies.get("investai_csrf")
     replay = client.post("/api/v1/auth/refresh", cookies={
-        "investai_refresh": first, "investai_csrf": first_csrf
-    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": first_csrf})
+        "investai_refresh": first, "investai_csrf": rotated_csrf
+    }, headers={"Origin": "http://localhost:5173", "X-CSRF-Token": rotated_csrf})
     assert replay.status_code == 401
     assert client.get("/api/v1/auth/me", headers={
         "Authorization": f"Bearer {rotated.json()['access_token']}"
