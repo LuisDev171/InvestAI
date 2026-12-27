@@ -212,5 +212,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8080/healthz
           curl --fail --silent http://127.0.0.1:8080/ | grep -q '<div id="root">'
           curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi 'X-Content-Type-Options: nosniff'
+          curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi 'Content-Security-Policy: .*default-src .self.'
+          curl --fail --silent --head http://127.0.0.1:8080/ | grep -qi "Content-Security-Policy: .*object-src 'none'.*frame-ancestors 'none'.*script-src 'self'"
           test "$(docker exec investai-api-ci id -u)" != "0"
           test "$(docker exec investai-web-ci id -u)" != "0"
