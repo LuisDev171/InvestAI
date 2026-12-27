@@ -117,3 +117,16 @@ def test_login_rate_limit_uses_shared_redis_and_returns_retry_after(client):
     assert all(response.status_code == 401 for response in responses[:10])
     assert responses[10].status_code == 429
     assert int(responses[10].headers["Retry-After"]) > 0
+
+def test_database_role_overrides_token_role_claim(client):
+    from app.security.tokens import create_access_token, decode_access_token
+    account = register(client).json()
+    claims = decode_access_token(account["access_token"])
+    elevated_claim = create_access_token(int(claims["sub"]), claims["sid"], "ADMIN")
+    response = client.post("/api/v1/assets", headers={
+        "Authorization": f"Bearer {elevated_claim}"
+    }, json={
+        "ticker": "CLAIM1", "name": "Role claim must not grant access",
+        "asset_class": "TEST", "market": "CI", "currency": "BRL"
+    })
+    assert response.status_code == 403
