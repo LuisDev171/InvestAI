@@ -1,7 +1,7 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1").replace(/\/$/, "");
 
 export type User = { id: number; email: string; display_name: string; role: string; is_active: boolean };
-export type TokenPair = { access_token: string; refresh_token: string; user: User };
+export type TokenPair = { access_token: string; user: User };
 export type Portfolio = { id: number; name: string; description: string | null; is_active: boolean; created_at: string; updated_at: string };
 export type Asset = { id: number; ticker: string; name: string; asset_class: string; market: string; currency: string; is_active: boolean };
 export type AssetList = { items: Asset[]; total: number; limit: number; offset: number };
@@ -16,13 +16,20 @@ export class ApiError extends Error {
   constructor(message: string, public readonly status: number) { super(message); this.name = "ApiError"; }
 }
 
+function csrfCookie(): string | null {
+  const prefix = "investai_csrf=";
+  const item = document.cookie.split("; ").find(value => value.startsWith(prefix));
+  if (!item) return null;
+  try { return decodeURIComponent(item.slice(prefix.length)); }
+  catch { return null; }
+}
+
 function saveSession(pair: TokenPair) {
   accessToken = pair.access_token;
-  sessionStorage.setItem("investai.refresh_token", pair.refresh_token);
 }
+
 function clearSession() {
   accessToken = null;
-  sessionStorage.removeItem("investai.refresh_token");
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {
@@ -40,13 +47,13 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 async function refreshSession(): Promise<void> {
   if (refreshInFlight) return refreshInFlight;
-  const refreshToken = sessionStorage.getItem("investai.refresh_token");
-  if (!refreshToken) throw new ApiError("Sua sessão expirou. Entre novamente.", 401);
+  const csrf = csrfCookie();
+  if (!csrf) throw new ApiError("Sua sessão expirou. Entre novamente.", 401);
   refreshInFlight = (async () => {
     try {
       const response = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        method: "POST", credentials: "include",
+        headers: { "X-CSRF-Token": csrf },
       });
       const pair = await parseResponse<TokenPair>(response);
       saveSession(pair);
@@ -70,7 +77,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if (response.status === 401 && retry && sessionStorage.getItem("investai.refresh_token")) {
+  if (response.status === 401 && retry && csrfCookie()) {
     try { await refreshSession(); return request<T>(path, init, false); }
     catch { clearSession(); throw new ApiError("Sua sessão expirou. Entre novamente.", 401); }
   }
@@ -79,7 +86,8 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
 
 export async function login(email: string, password: string): Promise<User> {
   const pair = await parseResponse<TokenPair>(await fetch(`${API_BASE}/auth/login`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   }));
   saveSession(pair);
@@ -88,7 +96,8 @@ export async function login(email: string, password: string): Promise<User> {
 
 export async function register(email: string, displayName: string, password: string): Promise<User> {
   const pair = await parseResponse<TokenPair>(await fetch(`${API_BASE}/auth/register`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, display_name: displayName, password }),
   }));
   saveSession(pair);
@@ -96,7 +105,7 @@ export async function register(email: string, displayName: string, password: str
 }
 
 export async function logout(): Promise<void> {
-  try { await request<void>("/auth/logout", { method: "POST" }, false); }
+  try { await request<void>("/auth/logout", { method: "POST", credentials: "include" }, false); }
   finally { clearSession(); }
 }
 
