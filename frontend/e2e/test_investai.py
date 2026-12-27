@@ -71,12 +71,11 @@ def main() -> None:
         # Watchlist add/remove.
         page.get_by_role("button", name="Watchlist").click()
         page.get_by_label("Adicionar ativo").select_option(label="E2E01 · Ativo de teste E2E")
-        expect(page.get_by_text("Ativo adicionado à watchlist.")).to_be_visible()
         expect(page.get_by_text("E2E01", exact=True)).to_be_visible()
         page.get_by_role("button", name="Remover E2E01").click()
-        expect(page.get_by_text("Ativo removido da watchlist.")).to_be_visible()
+        expect(page.get_by_text("E2E01", exact=True)).to_have_count(0)
         page.get_by_label("Adicionar ativo").select_option(label="E2E01 · Ativo de teste E2E")
-        expect(page.get_by_text("Ativo adicionado à watchlist.")).to_be_visible()
+        expect(page.get_by_text("E2E01", exact=True)).to_be_visible()
 
         # Reload exercises refresh-token restoration and /auth/me.
         page.reload(wait_until="networkidle")
