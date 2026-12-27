@@ -37,6 +37,7 @@ jobs:
       TEST_POSTGRES_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       REDIS_URL: redis://localhost:6379/15
       AUTH_SECRET_KEY: ci-only-signing-secret-key-at-least-32-bytes
+      REFRESH_COOKIE_SECURE: false
     defaults:
       run:
         working-directory: backend
@@ -86,6 +87,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://investai:investai_ci_password@localhost:5432/investai
       REDIS_URL: redis://localhost:6379/14
       AUTH_SECRET_KEY: ci-only-browser-e2e-secret-key-at-least-32-bytes
+      REFRESH_COOKIE_SECURE: false
       CORS_ORIGINS: http://127.0.0.1:5173
       E2E_BASE_URL: http://127.0.0.1:5173
     steps:

@@ -11,16 +11,17 @@ from app.modules.assets.routes import router as assets_router
 from app.modules.data_sources.routes import router as data_sources_router
 from app.modules.market_data.routes import router as market_data_router
 from app.modules.portfolios.routes import router as portfolios_router
+
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.app_debug,
               description="API da plataforma InvestAI para análise e simulação financeira.",
               lifespan=application_lifespan)
 app.add_middleware(ObservabilityMiddleware)
-# Bearer-token auth does not require cookie credentials. Keep origins explicit.
+# Credentialed requests are restricted to the explicit origin allowlist; never use "*".
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list(),
-                   allow_credentials=False, allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-                   allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Request-ID"],
-                   max_age=600)
+                   allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+                   allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+                   expose_headers=["X-Request-ID"], max_age=600)
 app.include_router(health_router)
 app.include_router(metrics_router)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)

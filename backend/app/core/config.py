@@ -3,6 +3,7 @@ from functools import lru_cache
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     app_name: str = "InvestAI API"
     app_env: str = "development"
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     allowed_provider_hosts: str = ""
     cors_origins: str = "http://localhost:5173"
     auth_secret_key: str = "development-only-change-this-secret-key-32-bytes-minimum"
+    refresh_cookie_secure: bool = False
     model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8",
                                       case_sensitive=False, extra="ignore")
 
@@ -40,6 +42,8 @@ class Settings(BaseSettings):
             origins = self.cors_origin_list()
             if not origins or "*" in origins or any(not origin.startswith("https://") for origin in origins):
                 raise ValueError("CORS_ORIGINS em produção deve conter somente origens HTTPS explícitas.")
+            if not self.refresh_cookie_secure:
+                raise ValueError("REFRESH_COOKIE_SECURE deve ser true em produção.")
         return self
 
     def provider_host_allowlist(self) -> frozenset[str]:
@@ -47,6 +51,7 @@ class Settings(BaseSettings):
 
     def cors_origin_list(self) -> list[str]:
         return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:

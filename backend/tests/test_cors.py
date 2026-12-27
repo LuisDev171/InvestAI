@@ -13,6 +13,8 @@ def test_cors_allows_configured_local_frontend_origin():
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "authorization" in response.headers["access-control-allow-headers"].lower()
+    assert "x-csrf-token" in response.headers["access-control-allow-headers"].lower()
+    assert response.headers["access-control-allow-credentials"] == "true"
 
 
 def test_cors_does_not_reflect_unconfigured_origin():
