@@ -25,8 +25,8 @@ def enforce_auth_rate_limit(request: Request, *, action: str, identity: str,
     identity_digest = hashlib.sha256(
         f"{action}\\0{remote_ip}\\0{identity.strip().lower()}".encode("utf-8")
     ).hexdigest()
-    ip_key = f"investai:auth:rate:{action}:ip:{ip_digest}"
-    identity_key = f"investai:auth:rate:{action}:identity:{identity_digest}"
+    ip_key = f"investai:auth:rate:{{{ip_digest}}}:{action}:ip"
+    identity_key = f"investai:auth:rate:{{{ip_digest}}}:{action}:identity:{identity_digest}"
     try:
         ip_count, ip_ttl, identity_count, identity_ttl = client.eval(
             _INCREMENT, 2, ip_key, identity_key, ip_window_seconds, window_seconds
