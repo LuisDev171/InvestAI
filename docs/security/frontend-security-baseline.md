@@ -2,15 +2,15 @@
 
 ## Content Security Policy
 
-The unprivileged Nginx runtime sends an enforcing `Content-Security-Policy` on the SPA document and immutable assets. The baseline:
+The unprivileged Nginx runtime sends an enforcing `Content-Security-Policy` on the SPA document and immutable assets. The API origin is derived from the required `VITE_API_BASE_URL` Docker build argument and inserted into `connect-src` as one exact HTTPS origin. The image build rejects non-HTTPS URLs, credentials, query strings, fragments, IP literals, localhost-style hosts, and malformed hostnames. The CI smoke test verifies that the broad `https:` source is absent and that only the configured API origin is allowed.
+
+The policy:
 
 - restricts scripts to same-origin resources and blocks inline script attributes;
 - blocks plugins/objects and framing;
 - restricts document base URLs and form submissions to the same origin;
-- allows same-origin resources and HTTPS API connections;
+- permits same-origin requests plus the exact API origin;
 - permits inline style attributes because the current chart uses React-generated inline bar heights. This does **not** permit inline JavaScript.
-
-`connect-src 'self' https:` is a compatibility baseline while the final API hostname is not fixed. Before production deployment, replace the broad HTTPS source with the exact API origin (for example, `connect-src 'self' https://api.example.com`) and validate every required connection. Do not add wildcard hosts or localhost to a production policy.
 
 The policy is repeated in Nginx locations that set their own `add_header` directives because Nginx does not inherit parent `add_header` values when a child location defines any of its own.
 
