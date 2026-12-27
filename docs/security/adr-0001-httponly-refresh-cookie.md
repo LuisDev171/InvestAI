@@ -12,7 +12,7 @@ A frontend-only storage change is insufficient: cookie transport changes browser
 
 ## Decision
 
-1. Move only the opaque rotating refresh token to a cookie named `__Secure-investai_refresh`.
+1. Move only the opaque rotating refresh token to a host-only cookie. Production uses `__Secure-investai_refresh` with `Secure`; local HTTP development uses `investai_refresh` and must explicitly keep `REFRESH_COOKIE_SECURE=false`. Production validation rejects this setting unless it is true.
    - `HttpOnly`, `Secure` in production, `SameSite=Lax`, host-only (no Domain), and restricted to `Path=/api/v1/auth`.
    - Cookie lifetime must not exceed the server-side refresh-session expiry (30 days).
    - In non-production local HTTP tests, Secure may be disabled only through an explicit environment setting whose default is enabled for production.
