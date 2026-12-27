@@ -16,8 +16,9 @@ O request ID é criado pelo servidor em cada requisição; valores enviados pelo
 
 ## Operação
 
-- Scrape do endpoint `/metrics` deve ser feito somente por rede interna ou por um proxy com controle de acesso.
-- Não exponha `/metrics` diretamente à internet. A rota não implementa autenticação por conta própria.
+- O endpoint `/metrics` exige autenticação da aplicação e a função `ADMIN`; requisições sem uma sessão/token ADMIN válido são rejeitadas. A rota está fora do OpenAPI público, mas isso não substitui o controle de acesso.
+- O coletor deve acessar `/metrics` por rede interna e usar um mecanismo de credenciais compatível com a autenticação ADMIN. Não grave tokens pessoais de longa duração em arquivos versionados, imagens ou configuração aberta; prefira um proxy/adaptador interno com identidade de serviço e rotação de credenciais.
+- Não exponha `/metrics` diretamente à internet. Restrinja também o acesso de rede e monitore tentativas de acesso não autorizado.
 - Configure o coletor para enviar os logs do processo para armazenamento central com retenção e acesso restritos.
 - Alertas iniciais sugeridos: aumento sustentado de respostas 5xx, p95 de latência, indisponibilidade de Redis/PostgreSQL e ausência de scrape.
 - Não há exporter PostgreSQL/Redis nem sistema de alertas provisionado neste marco; readiness Redis continua em `/ready`.
