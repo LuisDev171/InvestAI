@@ -18,3 +18,32 @@ groups:
         annotations:
           summary: "Endpoint do InvestAI lento"
           description: "A verificação HTTP de {{ $labels.instance }} excede 2 segundos por pelo menos 5 minutos."
+
+  - name: investai-dependencies
+    rules:
+      - alert: InvestAIPostgreSQLUnavailable
+        expr: pg_up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL indisponível"
+          description: "O exporter não consegue consultar o PostgreSQL há pelo menos 2 minutos."
+
+      - alert: InvestAIRedisUnavailable
+        expr: redis_up{job="redis"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis indisponível"
+          description: "O exporter não consegue consultar o Redis há pelo menos 2 minutos."
+
+      - alert: InvestAIMonitoringExporterDown
+        expr: up{job=~"postgres|redis"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Exporter de dependência indisponível"
+          description: "O Prometheus não consegue coletar métricas do exporter {{ $labels.job }}."
