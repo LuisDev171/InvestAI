@@ -32,7 +32,11 @@ O request ID é criado pelo servidor em cada requisição; valores enviados pelo
   ```
   Não compartilhe a URL, pois ela pode conter credenciais. A variável de ambiente pode ser inspecionada por administradores do host; em staging, prefira injeção protegida pelo orquestrador.
 - Prometheus e Alertmanager publicam suas interfaces somente em `127.0.0.1:9090` e `127.0.0.1:9093`; não as exponha publicamente. O relay não publica porta no host e participa de uma rede privada separada, compartilhada somente com o Alertmanager; a API não tem acesso direto ao relay.
-- Este marco não instala exporters de PostgreSQL/Redis e não monitora automaticamente o estado `unhealthy` do contêiner de backup. A detecção de falhas dessas dependências ocorre indiretamente pela readiness da API; alertas diretos do backup exigem um coletor do estado Docker/orquestrador e permanecem pendentes.
+- O perfil `monitoring` também coleta métricas diretas de PostgreSQL e Redis por exporters dedicados, sem publicar suas portas no host. O PostgreSQL exporter conecta pela rede privada de dados; o Redis exporter também permanece restrito às redes internas.
+- Em staging/produção, configure `POSTGRES_EXPORTER_USER` e `POSTGRES_EXPORTER_PASSWORD` para uma conta exclusiva de monitoramento com privilégio mínimo (por exemplo, `pg_monitor`), em vez de reutilizar a conta da aplicação. Exemplo de provisionamento pelo administrador do banco: `CREATE ROLE investai_monitor LOGIN PASSWORD '<senha-forte>'; GRANT pg_monitor TO investai_monitor;`. Injete a senha pelo gerenciador de segredos; não a versione.
+- Alertas `InvestAIPostgreSQLUnavailable` e `InvestAIRedisUnavailable` detectam falhas reportadas pelos exporters; `InvestAIMonitoringExporterDown` detecta falha de coleta. Esses sinais complementam, mas não substituem, a readiness da API.
+- O estado `healthy/unhealthy` do contêiner de backup ainda não é exportado automaticamente ao Prometheus. Não montamos o socket Docker no stack de monitoramento, pois isso concederia privilégios excessivos. A integração segura desse estado permanece pendente e deverá usar um agente/orquestrador com permissões mínimas ou um sinal de estado escrito no volume de backup.
+- Não há infraestrutura real de staging nem destino real de webhook provisionados neste marco; a entrega fim a fim de alertas precisa ser verificada no ambiente que fornecer `ALERT_WEBHOOK_URL`.
 
 ## Limites deste marco
 
