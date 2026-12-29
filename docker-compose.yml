@@ -35,6 +35,16 @@ services:
       timeout: 5s
       retries: 5
 
+  backup-metrics-init:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command: ["chown postgres:postgres /backup-metrics && chmod 755 /backup-metrics"]
+    restart: "no"
+    volumes:
+      - investai_backup_metrics:/backup-metrics
+
   postgres-backup:
     image: postgres:16-alpine
     profiles: ["backup"]
@@ -59,6 +69,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      backup-metrics-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "sh", "/opt/investai/scripts/check_backup_health.sh"]
       interval: 5m
