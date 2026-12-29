@@ -168,7 +168,7 @@ services:
     expose:
       - "8080"
     networks:
-      - monitoring
+      - alerts
 
   alertmanager:
     image: prom/alertmanager:v0.28.1
@@ -184,12 +184,14 @@ services:
       - investai_alertmanager_data:/alertmanager
     networks:
       - monitoring
+      - alerts
     depends_on:
       - alert-webhook-relay
 
 networks:
   data:
   monitoring:
+  alerts:
   proxy:
     ipam:
       config:
