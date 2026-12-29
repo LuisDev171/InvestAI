@@ -95,6 +95,7 @@ services:
       data:
       proxy:
         ipv4_address: 172.30.250.3
+      monitoring: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -123,8 +124,74 @@ services:
       api:
         condition: service_healthy
 
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.26.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/blackbox_exporter/blackbox.yml
+    volumes:
+      - ./monitoring/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
+    expose:
+      - "9115"
+    networks:
+      - monitoring
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - investai_prometheus_data:/prometheus
+    networks:
+      - monitoring
+    depends_on:
+      - blackbox-exporter
+      - api
+
+  alert-webhook-relay:
+    build:
+      context: ./monitoring
+      dockerfile: Dockerfile.relay
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    expose:
+      - "8080"
+    networks:
+      - alerts
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - investai_alertmanager_data:/alertmanager
+    networks:
+      - monitoring
+      - alerts
+    depends_on:
+      - alert-webhook-relay
+
 networks:
   data:
+  monitoring:
+  alerts:
   proxy:
     ipam:
       config:
@@ -134,3 +201,5 @@ volumes:
   investai_postgres_data:
   investai_redis_data:
   investai_postgres_backups:
+  investai_prometheus_data:
+  investai_alertmanager_data:

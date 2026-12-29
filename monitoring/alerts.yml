@@ -1,0 +1,20 @@
+groups:
+  - name: investai-availability
+    rules:
+      - alert: InvestAIEndpointUnavailable
+        expr: probe_success{job="investai-probes"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Endpoint do InvestAI indisponível"
+          description: "A verificação HTTP falhou para {{ $labels.instance }} por pelo menos 2 minutos."
+
+      - alert: InvestAIEndpointSlow
+        expr: probe_duration_seconds{job="investai-probes"} > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Endpoint do InvestAI lento"
+          description: "A verificação HTTP de {{ $labels.instance }} excede 2 segundos por pelo menos 5 minutos."

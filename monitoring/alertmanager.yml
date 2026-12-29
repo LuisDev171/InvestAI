@@ -1,0 +1,20 @@
+route:
+  receiver: investai-webhook
+  group_by: ["alertname", "instance"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: investai-webhook
+    webhook_configs:
+      - url: "http://alert-webhook-relay:8080/alerts"
+        send_resolved: true
+        max_alerts: 20
+
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
+    equal: ["alertname", "instance"]

@@ -23,7 +23,16 @@ O request ID é criado pelo servidor em cada requisição; valores enviados pelo
 - Alertas iniciais sugeridos: aumento sustentado de respostas 5xx, p95 de latência, indisponibilidade de Redis/PostgreSQL e ausência de scrape.
 - O contêiner `postgres-backup` expõe estado `healthy/unhealthy` verificando a idade do backup mais recente e seu checksum SHA-256. O limite padrão é 1500 minutos (`BACKUP_MAX_AGE_MINUTES`), ligeiramente superior ao intervalo diário padrão.
 - O healthcheck detecta ausência, atraso ou corrupção do último backup, mas o estado do Docker não envia alertas por si só. O orquestrador/monitor externo precisa coletar e encaminhar a transição para `unhealthy`.
-- Não há exporter PostgreSQL/Redis nem sistema de alertas provisionado neste marco; readiness da API continua em `/ready`.
+- O perfil Compose opcional `monitoring` adiciona Prometheus, Blackbox Exporter e Alertmanager. Prometheus verifica `/health` e `/ready` pela rede interna; não faz scrape de `/metrics` e não exige credenciais ADMIN.
+- As regras `InvestAIEndpointUnavailable` e `InvestAIEndpointSlow` disparam após 2 minutos de falha e 5 minutos acima de 2 segundos, respectivamente. O Alertmanager agrupa eventos, repete notificações a cada 4 horas e encaminha resoluções.
+- O relay de alertas aceita apenas POST JSON no caminho interno `/alerts` e encaminha o conteúdo para um destino HTTPS definido por `ALERT_WEBHOOK_URL`. Redirecionamentos HTTP são recusados; payloads acima de 1 MiB são rejeitados; conteúdo e cabeçalhos não são registrados.
+- Para iniciar o stack local, forneça a URL de webhook por variável de ambiente injetada pelo ambiente de execução/gerenciador de segredos (nunca por arquivo versionado):
+  ```bash
+  ALERT_WEBHOOK_URL='https://seu-destino-webhook' docker compose --profile application --profile monitoring up -d
+  ```
+  Não compartilhe a URL, pois ela pode conter credenciais. A variável de ambiente pode ser inspecionada por administradores do host; em staging, prefira injeção protegida pelo orquestrador.
+- Prometheus e Alertmanager publicam suas interfaces somente em `127.0.0.1:9090` e `127.0.0.1:9093`; não as exponha publicamente. O relay não publica porta no host e participa de uma rede privada separada, compartilhada somente com o Alertmanager; a API não tem acesso direto ao relay.
+- Este marco não instala exporters de PostgreSQL/Redis e não monitora automaticamente o estado `unhealthy` do contêiner de backup. A detecção de falhas dessas dependências ocorre indiretamente pela readiness da API; alertas diretos do backup exigem um coletor do estado Docker/orquestrador e permanecem pendentes.
 
 ## Limites deste marco
 
@@ -31,4 +40,4 @@ As métricas são por processo e em memória; em múltiplas réplicas, o Prometh
 
 ## Verificação
 
-A CI testa geração de request ID, logs sem query/credenciais, labels de rota de baixa cardinalidade, endpoint Prometheus e ciclo de vida do cliente Redis.
+A CI testa geração de request ID, logs sem query/credenciais, labels de rota de baixa cardinalidade, endpoint Prometheus e ciclo de vida do cliente Redis. Também valida o Compose do perfil de monitoramento, compila o relay e verifica as configurações Prometheus e Alertmanager com suas ferramentas oficiais.
