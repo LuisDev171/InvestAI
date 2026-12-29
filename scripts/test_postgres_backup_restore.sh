@@ -7,8 +7,7 @@ BACKUP_DIR="$(mktemp -d)"
 cleanup() {
   docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
-  find "$BACKUP_DIR" -type f -delete
-  rmdir "$BACKUP_DIR"
+  rm -rf "$BACKUP_DIR"
 }
 trap cleanup EXIT
 
@@ -39,7 +38,10 @@ BACKUP_FILE="$(find "$BACKUP_DIR" -maxdepth 1 -name 'investai-*.dump' -type f | 
 
 METRICS_FILE="$BACKUP_DIR/metrics/investai_backup.prom"
 [ -f "$METRICS_FILE" ]
-grep -Eq '^investai_backup_last_attempt_success 1
+grep -Fq 'investai_backup_last_attempt_success 1' "$METRICS_FILE"
+LAST_SUCCESS="$(awk '$1 == "investai_backup_last_success_timestamp_seconds" {print $2}' "$METRICS_FILE")"
+test "$LAST_SUCCESS" -gt 0
+
 docker exec "$DB_CONTAINER" createdb -U investai investai_restore_test
 docker run --rm --network "$NETWORK" \
   -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
@@ -61,34 +63,6 @@ if docker run --rm --network "$NETWORK" \
   echo "Restore aceitou um backup adulterado." >&2
   exit 1
 fi
-
-echo "Backup, checksum, restauração isolada e rejeição de arquivo adulterado: OK"
- "$METRICS_FILE"
-grep -Eq '^investai_backup_last_success_timestamp_seconds [1-9][0-9]*
-docker exec "$DB_CONTAINER" createdb -U investai investai_restore_test
-docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh
-
-VALUE="$(docker exec "$DB_CONTAINER" psql -At -U investai -d investai_restore_test -c 'SELECT value FROM backup_probe WHERE id = 1')"
-test "$VALUE" = "restore-ok"
-
-docker run --rm -v "$BACKUP_DIR:/backups" postgres:16-alpine sh -c "printf 'corrupt' >> /backups/$(basename "$BACKUP_FILE")"
-if docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh >/dev/null 2>&1; then
-  echo "Restore aceitou um backup adulterado." >&2
-  exit 1
-fi
-
-echo "Backup, checksum, restauração isolada e rejeição de arquivo adulterado: OK"
- "$METRICS_FILE"
 
 if docker run --rm --network "$NETWORK" \
   -e PGHOST=missing-postgres-host -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
@@ -98,77 +72,8 @@ if docker run --rm --network "$NETWORK" \
   echo "O ciclo de backup não sinalizou uma falha de conexão." >&2
   exit 1
 fi
-grep -Eq '^investai_backup_last_attempt_success 0
-docker exec "$DB_CONTAINER" createdb -U investai investai_restore_test
-docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh
+grep -Fq 'investai_backup_last_attempt_success 0' "$METRICS_FILE"
+CURRENT_SUCCESS="$(awk '$1 == "investai_backup_last_success_timestamp_seconds" {print $2}' "$METRICS_FILE")"
+test "$CURRENT_SUCCESS" = "$LAST_SUCCESS"
 
-VALUE="$(docker exec "$DB_CONTAINER" psql -At -U investai -d investai_restore_test -c 'SELECT value FROM backup_probe WHERE id = 1')"
-test "$VALUE" = "restore-ok"
-
-docker run --rm -v "$BACKUP_DIR:/backups" postgres:16-alpine sh -c "printf 'corrupt' >> /backups/$(basename "$BACKUP_FILE")"
-if docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh >/dev/null 2>&1; then
-  echo "Restore aceitou um backup adulterado." >&2
-  exit 1
-fi
-
-echo "Backup, checksum, restauração isolada e rejeição de arquivo adulterado: OK"
- "$METRICS_FILE"
-grep -Eq '^investai_backup_last_success_timestamp_seconds [1-9][0-9]*
-docker exec "$DB_CONTAINER" createdb -U investai investai_restore_test
-docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh
-
-VALUE="$(docker exec "$DB_CONTAINER" psql -At -U investai -d investai_restore_test -c 'SELECT value FROM backup_probe WHERE id = 1')"
-test "$VALUE" = "restore-ok"
-
-docker run --rm -v "$BACKUP_DIR:/backups" postgres:16-alpine sh -c "printf 'corrupt' >> /backups/$(basename "$BACKUP_FILE")"
-if docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh >/dev/null 2>&1; then
-  echo "Restore aceitou um backup adulterado." >&2
-  exit 1
-fi
-
-echo "Backup, checksum, restauração isolada e rejeição de arquivo adulterado: OK"
- "$METRICS_FILE"
-
-docker exec "$DB_CONTAINER" createdb -U investai investai_restore_test
-docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh
-
-VALUE="$(docker exec "$DB_CONTAINER" psql -At -U investai -d investai_restore_test -c 'SELECT value FROM backup_probe WHERE id = 1')"
-test "$VALUE" = "restore-ok"
-
-docker run --rm -v "$BACKUP_DIR:/backups" postgres:16-alpine sh -c "printf 'corrupt' >> /backups/$(basename "$BACKUP_FILE")"
-if docker run --rm --network "$NETWORK" \
-  -e PGHOST="$DB_CONTAINER" -e PGUSER=investai -e PGPASSWORD=ci-backup-password \
-  -e RESTORE_CONFIRM=YES -e RESTORE_TARGET_DATABASE=investai_restore_test \
-  -e BACKUP_FILE="/backups/$(basename "$BACKUP_FILE")" \
-  -v "$BACKUP_DIR:/backups:ro" -v "$PWD/scripts:/opt/scripts:ro" \
-  postgres:16-alpine sh /opt/scripts/restore_postgres.sh >/dev/null 2>&1; then
-  echo "Restore aceitou um backup adulterado." >&2
-  exit 1
-fi
-
-echo "Backup, checksum, restauração isolada e rejeição de arquivo adulterado: OK"
+echo "Backup, checksum, restauração isolada, rejeição de arquivo adulterado e métricas de sucesso/falha: OK"
