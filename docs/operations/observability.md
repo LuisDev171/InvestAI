@@ -31,7 +31,7 @@ O request ID é criado pelo servidor em cada requisição; valores enviados pelo
   ALERT_WEBHOOK_URL='https://seu-destino-webhook' docker compose --profile application --profile monitoring up -d
   ```
   Não compartilhe a URL, pois ela pode conter credenciais. A variável de ambiente pode ser inspecionada por administradores do host; em staging, prefira injeção protegida pelo orquestrador.
-- Prometheus e Alertmanager publicam suas interfaces somente em `127.0.0.1:9090` e `127.0.0.1:9093`; não as exponha publicamente. O relay não publica porta no host e só participa da rede privada de monitoramento.
+- Prometheus e Alertmanager publicam suas interfaces somente em `127.0.0.1:9090` e `127.0.0.1:9093`; não as exponha publicamente. O relay não publica porta no host e participa de uma rede privada separada, compartilhada somente com o Alertmanager; a API não tem acesso direto ao relay.
 - Este marco não instala exporters de PostgreSQL/Redis e não monitora automaticamente o estado `unhealthy` do contêiner de backup. A detecção de falhas dessas dependências ocorre indiretamente pela readiness da API; alertas diretos do backup exigem um coletor do estado Docker/orquestrador e permanecem pendentes.
 
 ## Limites deste marco
