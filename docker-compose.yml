@@ -49,10 +49,11 @@ services:
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_MAX_AGE_MINUTES: ${BACKUP_MAX_AGE_MINUTES:-1500}
-      BACKUP_METRICS_DIR: /backups
+      BACKUP_METRICS_DIR: /backup-metrics
     volumes:
       - ./scripts:/opt/investai/scripts:ro
       - investai_postgres_backups:/backups
+      - investai_backup_metrics:/backup-metrics
     networks:
       - data
     depends_on:
@@ -177,9 +178,9 @@ services:
     command:
       - --collector.disable-defaults
       - --collector.textfile
-      - --collector.textfile.directory=/backups
+      - --collector.textfile.directory=/metrics
     volumes:
-      - investai_postgres_backups:/backups:ro
+      - investai_backup_metrics:/metrics:ro
     expose:
       - "9100"
     networks:
@@ -250,5 +251,6 @@ volumes:
   investai_postgres_data:
   investai_redis_data:
   investai_postgres_backups:
+  investai_backup_metrics:
   investai_prometheus_data:
   investai_alertmanager_data:
