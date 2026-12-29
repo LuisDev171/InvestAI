@@ -47,3 +47,32 @@ groups:
         annotations:
           summary: "Exporter de dependência indisponível"
           description: "O Prometheus não consegue coletar métricas do exporter {{ $labels.job }}."
+
+  - name: investai-backups
+    rules:
+      - alert: InvestAIBackupMissingOrStale
+        expr: absent(investai_backup_last_success_timestamp_seconds) or (investai_backup_last_success_timestamp_seconds == 0) or (time() - investai_backup_last_success_timestamp_seconds > 90000)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backup PostgreSQL ausente ou atrasado"
+          description: "Nenhum backup PostgreSQL válido foi registrado dentro da janela operacional esperada."
+
+      - alert: InvestAIBackupAttemptFailed
+        expr: investai_backup_last_attempt_success == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Última tentativa de backup PostgreSQL falhou"
+          description: "O job de backup registrou uma tentativa malsucedida. Verifique os logs do serviço postgres-backup."
+
+      - alert: InvestAIBackupMetricsExporterDown
+        expr: up{job="backup-metrics"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Coletor de métricas do backup indisponível"
+          description: "Prometheus não consegue coletar o exporter de métricas do backup."
