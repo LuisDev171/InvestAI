@@ -3,15 +3,26 @@ set -eu
 
 NETWORK="investai-backup-ci"
 DB_CONTAINER="investai-backup-postgres-ci"
+METRICS_VOLUME="investai-backup-metrics-ci"
 BACKUP_DIR="$(mktemp -d)"
 cleanup() {
   docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
+  docker volume rm "$METRICS_VOLUME" >/dev/null 2>&1 || true
   rm -rf "$BACKUP_DIR"
 }
 trap cleanup EXIT
 
 docker network create "$NETWORK" >/dev/null
+
+docker volume create "$METRICS_VOLUME" >/dev/null
+docker run --rm --user 0:0 -v "$METRICS_VOLUME:/backup-metrics" postgres:16-alpine \
+  sh -c 'chown postgres:postgres /backup-metrics && chmod 755 /backup-metrics'
+docker run --rm --user postgres -e BACKUP_METRICS_DIR=/backup-metrics \
+  -v "$METRICS_VOLUME:/backup-metrics" -v "$PWD/scripts:/opt/scripts:ro" \
+  postgres:16-alpine sh /opt/scripts/write_backup_status.sh success
+docker run --rm --user nobody -v "$METRICS_VOLUME:/metrics:ro" postgres:16-alpine \
+  sh -c 'test -r /metrics/investai_backup.prom'
 docker run -d --name "$DB_CONTAINER" --network "$NETWORK" \
   -e POSTGRES_USER=investai -e POSTGRES_PASSWORD=ci-backup-password \
   -e POSTGRES_DB=investai postgres:16-alpine >/dev/null
