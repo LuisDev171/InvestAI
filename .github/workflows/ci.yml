@@ -223,6 +223,14 @@ jobs:
         run: docker build --pull --build-arg VITE_API_BASE_URL=/api/v1 -t investai-web:ci ./frontend
       - name: Validate optional same-origin Compose profile
         run: docker compose --profile application config --quiet
+      - name: Validate monitoring profile and alert configuration
+        run: |
+          set -eu
+          docker compose --profile application --profile monitoring config --quiet
+          docker build --pull -t investai-alert-relay:ci -f monitoring/Dockerfile.relay monitoring
+          docker run --rm --entrypoint python investai-alert-relay:ci -c "compile(open('/app/relay.py', encoding='utf-8').read(), '/app/relay.py', 'exec')"
+          docker run --rm -v "$GITHUB_WORKSPACE/monitoring:/etc/prometheus:ro" prom/prometheus:v3.1.0 promtool check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$GITHUB_WORKSPACE/monitoring:/etc/alertmanager:ro" prom/alertmanager:v0.28.1 amtool check-config /etc/alertmanager/alertmanager.yml
       - name: Validate staging Compose fails closed and accepts injected test secrets
         run: |
           set -eu
