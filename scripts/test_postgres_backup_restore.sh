@@ -9,6 +9,7 @@ cleanup() {
   docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   docker volume rm "$METRICS_VOLUME" >/dev/null 2>&1 || true
+  docker run --rm --user 0:0 -v "$BACKUP_DIR:/cleanup" postgres:16-alpine sh -c 'chmod -R u+w /cleanup 2>/dev/null || true' >/dev/null 2>&1 || true
   rm -rf "$BACKUP_DIR"
 }
 trap cleanup EXIT
