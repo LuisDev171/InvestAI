@@ -95,6 +95,7 @@ services:
       data:
       proxy:
         ipv4_address: 172.30.250.3
+      monitoring: {}
     depends_on:
       postgres:
         condition: service_healthy
