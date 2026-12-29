@@ -75,3 +75,39 @@ def test_identity_limit_is_shared_across_different_source_ips():
         assert outcomes == ["allowed"] * 5 + ["limited"]
     finally:
         redis.close()
+
+
+def test_ip_limit_is_shared_across_distinct_identities():
+    """A single source IP keeps its own budget across multiple account names."""
+    redis_url = os.getenv("REDIS_URL")
+    if not redis_url:
+        pytest.skip("REDIS_URL não configurada; requer Redis real.")
+    redis = Redis.from_url(redis_url, decode_responses=True)
+    source_ip = f"shared-ip-test-{uuid4().hex}"
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(redis_client=redis)),
+        client=SimpleNamespace(host=source_ip),
+    )
+
+    outcomes = []
+    try:
+        for index in range(6):
+            try:
+                enforce_auth_rate_limit(
+                    request,
+                    action="login",
+                    identity=f"distinct-{uuid4().hex}-{index}@example.com",
+                    limit=100,
+                    window_seconds=60,
+                    ip_limit=5,
+                    ip_window_seconds=60,
+                )
+                outcomes.append("allowed")
+            except HTTPException as exc:
+                assert exc.status_code == 429
+                assert int(exc.headers["Retry-After"]) > 0
+                outcomes.append("limited")
+
+        assert outcomes == ["allowed"] * 5 + ["limited"]
+    finally:
+        redis.close()
