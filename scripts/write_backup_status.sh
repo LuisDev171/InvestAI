@@ -8,10 +8,10 @@ case "$RESULT" in
 esac
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
-METRICS_DIR="${BACKUP_METRICS_DIR:-$BACKUP_DIR}"
+METRICS_DIR="${BACKUP_METRICS_DIR:-/backup-metrics}"
 STATUS_FILE="$METRICS_DIR/investai_backup.prom"
 mkdir -p "$METRICS_DIR"
-chmod 700 "$METRICS_DIR"
+chmod 755 "$METRICS_DIR"
 umask 077
 
 LAST_SUCCESS=0
@@ -44,5 +44,5 @@ trap 'rm -f "$TMP_FILE"' EXIT HUP INT TERM
   printf '# TYPE investai_backup_last_attempt_success gauge\n'
   printf 'investai_backup_last_attempt_success %s\n' "$ATTEMPT_SUCCESS"
 } > "$TMP_FILE"
-chmod 600 "$TMP_FILE"
+chmod 644 "$TMP_FILE"
 mv -f "$TMP_FILE" "$STATUS_FILE"
