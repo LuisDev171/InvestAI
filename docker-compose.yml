@@ -143,8 +143,8 @@ services:
     restart: unless-stopped
     environment:
       DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-investai}?sslmode=disable
-      DATA_SOURCE_USER: ${POSTGRES_USER:-investai}
-      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:-change-this-local-password}
+      DATA_SOURCE_USER: ${POSTGRES_EXPORTER_USER:-${POSTGRES_USER:-investai}}
+      DATA_SOURCE_PASS: ${POSTGRES_EXPORTER_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}
     expose:
       - "9187"
     networks:
