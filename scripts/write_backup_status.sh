@@ -8,7 +8,7 @@ case "$RESULT" in
 esac
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
-METRICS_DIR="${BACKUP_METRICS_DIR:-$BACKUP_DIR/metrics}"
+METRICS_DIR="${BACKUP_METRICS_DIR:-$BACKUP_DIR}"
 STATUS_FILE="$METRICS_DIR/investai_backup.prom"
 mkdir -p "$METRICS_DIR"
 chmod 700 "$METRICS_DIR"
