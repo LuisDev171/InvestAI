@@ -23,8 +23,8 @@ with SessionLocal() as db:
         ))
 
     for email, display_name in (
-        ("e2e-primary@investai.test", "Conta Primária E2E"),
-        ("e2e-secondary@investai.test", "Conta Secundária E2E"),
+        ("e2e-primary@example.com", "Conta Primária E2E"),
+        ("e2e-secondary@example.com", "Conta Secundária E2E"),
     ):
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
@@ -36,4 +36,11 @@ with SessionLocal() as db:
                 is_active=True,
                 email_verified=True,
             ))
+        else:
+            # Keep repeated seed runs deterministic in local and CI environments.
+            user.display_name = display_name
+            user.password_hash = hash_password(E2E_PASSWORD)
+            user.role = "USER"
+            user.is_active = True
+            user.email_verified = True
     db.commit()
