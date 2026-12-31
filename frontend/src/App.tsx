@@ -5,7 +5,7 @@ import {
   Plus, RefreshCw, Search, ShieldCheck, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
-  api, ApiError, login, logout, register, restoreSession,
+  api, ApiError, login, logout, register, requestPasswordReset, restoreSession,
   type Asset, type Portfolio, type Position, type Transaction, type User, type WatchlistItem,
 } from "./lib/api";
 
@@ -56,9 +56,9 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
       {mode === "register" && <label>Nome de exibição<input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="Como podemos chamar você?"/></label>}
       <label>E-mail<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="voce@exemplo.com"/></label>
       <label>Senha<input required type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={mode === "register" ? "Mínimo de 12 caracteres" : "Sua senha"}/></label>
-      {error && <div className="alert error" role="alert">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}
       <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : null}{mode === "login" ? "Entrar" : "Criar conta"}</button>
-      <button type="button" className="text-button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode === "login" ? "Ainda não tem conta? Criar conta" : "Já possui uma conta? Entrar"}</button>
+      {mode === "login" && <button type="button" className="text-button" onClick={async()=>{setError("");setNotice("");try{await requestPasswordReset(email);setNotice("Se a solicitação puder ser processada, você receberá instruções no e-mail informado.");}catch(err){setError(err instanceof Error?err.message:"Não foi possível processar a solicitação.");}}}>Esqueci minha senha</button>}\n      <button type="button" className="text-button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setNotice("");}}>{mode === "login" ? "Ainda não tem conta? Criar conta" : "Já possui uma conta? Entrar"}</button>
       <p className="legal-note">As operações registradas nesta plataforma são simulações. Nenhuma ordem real é enviada a corretoras.</p>
     </form></section>
   </main>;
