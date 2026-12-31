@@ -28,3 +28,20 @@ class TokenPair(BaseModel):
     token_type: str = "bearer"
     expires_in: int = 900
     user: UserRead
+
+
+class AccountEmailRequest(BaseModel):
+    email: EmailStr
+
+
+class AccountTokenRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+
+
+class PasswordResetRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class AccountActionResponse(BaseModel):
+    message: str
