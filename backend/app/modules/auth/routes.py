@@ -16,7 +16,9 @@ from app.database.session import get_db
 from app.models.auth_session import AuthSession
 from app.security.account_lifecycle import issue_account_token, consume_account_token
 from app.models.user import User
-from app.modules.auth.schemas import (LoginRequest, RegisterRequest, TokenPair, UserRead,\n                                      AccountEmailRequest, AccountTokenRequest,\n                                      PasswordResetRequest, AccountActionResponse)
+from app.modules.auth.schemas import (LoginRequest, RegisterRequest, TokenPair, UserRead,
+                                      AccountEmailRequest, AccountTokenRequest,
+                                      PasswordResetRequest, AccountActionResponse)
 from app.security.auth_rate_limit import enforce_auth_rate_limit
 from app.security.csrf import issue_csrf_token, verify_csrf_token
 from app.security.passwords import hash_password, verify_password, password_needs_rehash
@@ -137,7 +139,9 @@ def login(payload: LoginRequest, request: Request, response: Response,
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
                             headers={"WWW-Authenticate": "Bearer"})
-    if not user.email_verified:\n        raise HTTPException(status_code=403, detail="Confirme seu e-mail antes de entrar.")\n    if password_needs_rehash(user.password_hash):
+    if not user.email_verified:
+        raise HTTPException(status_code=403, detail="Confirme seu e-mail antes de entrar.")
+    if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     return _complete_login(response, db, user)
 
