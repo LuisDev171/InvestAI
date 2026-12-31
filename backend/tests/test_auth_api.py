@@ -34,13 +34,23 @@ def client():
 def register(client, email=None):
     from uuid import uuid4
     email = email or f"user-{uuid4().hex}@example.com"
-    return client.post("/api/v1/auth/register", json={
+    response = client.post("/api/v1/auth/register", json={
         "email": email, "display_name": "Test User", "password": "A-very-long-test-password-2026"
+    })
+    assert response.status_code == 202, response.text
+    messages = app.state.account_action_test_messages
+    matching = [item for item in messages if item[0] == email and item[1] == "email_verification"]
+    if matching:
+        confirmation = client.post("/api/v1/auth/email/verification/confirm",
+                                   json={"token": matching[-1][2]})
+        assert confirmation.status_code == 200, confirmation.text
+    return client.post("/api/v1/auth/login", json={
+        "email": email, "password": "A-very-long-test-password-2026"
     })
 
 def test_register_sets_http_only_refresh_cookie_and_returns_access_only(client):
     response = register(client)
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["access_token"]
     assert "refresh_token" not in body
