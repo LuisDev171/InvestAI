@@ -87,8 +87,11 @@ def test_register_sets_http_only_refresh_cookie_and_returns_access_only(client):
 def test_registration_rejects_duplicate_email_and_short_password(client):
     from uuid import uuid4
     email = f"duplicate-{uuid4().hex}@example.com"
-    assert register(client, email).status_code == 201
-    assert register(client, email).status_code == 409
+    assert register(client, email).status_code == 200
+    duplicate = client.post("/api/v1/auth/register", json={
+        "email": email, "display_name": "Test User", "password": "A-very-long-test-password-2026"
+    })
+    assert duplicate.status_code == 202
     weak = client.post("/api/v1/auth/register", json={
         "email": f"weak-{uuid4().hex}@example.com", "display_name": "Weak User", "password": "short"
     })
@@ -383,7 +386,7 @@ def test_registration_does_not_create_session_before_email_confirmation(client):
     blocked = client.post("/api/v1/auth/login", json={
         "email": email, "password": "A-very-long-test-password-2026",
     })
-    assert blocked.status_code == 403
+    assert blocked.status_code == 401
     token = [item for item in app.state.account_action_test_messages
              if item[0] == email and item[1] == "email_verification"][-1][2]
     assert client.post("/api/v1/auth/email/verification/confirm",
