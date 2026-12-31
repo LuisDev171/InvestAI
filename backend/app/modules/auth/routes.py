@@ -14,8 +14,11 @@ from app.api.dependencies.auth import get_current_user
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.models.auth_session import AuthSession
+from app.security.account_lifecycle import issue_account_token, consume_account_token
 from app.models.user import User
-from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenPair, UserRead
+from app.modules.auth.schemas import (LoginRequest, RegisterRequest, TokenPair, UserRead,
+                                      AccountEmailRequest, AccountTokenRequest,
+                                      PasswordResetRequest, AccountActionResponse)
 from app.security.auth_rate_limit import enforce_auth_rate_limit
 from app.security.csrf import issue_csrf_token, verify_csrf_token
 from app.security.passwords import hash_password, verify_password, password_needs_rehash
@@ -100,20 +103,31 @@ def _complete_login(response: Response, db: Session, user: User) -> TokenPair:
     return pair
 
 
-@router.post("/register", response_model=TokenPair, status_code=201)
-def register(payload: RegisterRequest, request: Request, response: Response,
+@router.post("/register", response_model=AccountActionResponse, status_code=202)
+def register(payload: RegisterRequest, request: Request,
              db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
-    enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
-    user = User(email=email, display_name=payload.display_name.strip(),
-                password_hash=hash_password(payload.password), role="USER", is_active=True)
-    db.add(user)
-    try:
-        db.flush()
-        return _complete_login(response, db, user)
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Não foi possível criar a conta com esses dados.") from exc
+    enforce_auth_rate_limit(request, action="register", identity=email, limit=5,
+                            window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(email=email, display_name=payload.display_name.strip(),
+                    password_hash=hash_password(payload.password), role="USER",
+                    is_active=True, email_verified=False)
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            user = db.scalar(select(User).where(User.email == email))
+    if user is not None and user.is_active and not user.email_verified:
+        issue_account_token(
+            db, user_id=user.id, purpose="email_verification",
+            deliver=lambda purpose, token: _deliver_account_action(request)(
+                user.email, purpose, token,
+            ) if _deliver_account_action(request) else None,
+        )
+    return {"message": "Se a solicitação puder ser processada, você receberá instruções no e-mail informado."}
 
 
 @router.post("/login", response_model=TokenPair)
@@ -123,6 +137,9 @@ def login(payload: LoginRequest, request: Request, response: Response,
     enforce_auth_rate_limit(request, action="login", identity=email, limit=10, window_seconds=60, ip_limit=60, ip_window_seconds=60)
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
+        raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
+                            headers={"WWW-Authenticate": "Bearer"})
+    if not user.email_verified:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
                             headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.password_hash):
@@ -189,3 +206,112 @@ def logout(response: Response,
 @router.get("/me", response_model=UserRead)
 def me(user: Annotated[User, Depends(get_current_user)]):
     return user
+
+
+_ACCOUNT_GENERIC_MESSAGE = (
+    "Se os dados corresponderem a uma conta elegível, enviaremos as próximas instruções."
+)
+
+
+def _deliver_account_action(request: Request):
+    """Return an explicitly configured delivery adapter; no provider is bundled."""
+    return getattr(request.app.state, "account_email_sender", None)
+
+
+@router.post("/email/verification/request", response_model=AccountActionResponse, status_code=202)
+def request_email_verification(
+    payload: AccountEmailRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    email = str(payload.email).strip().lower()
+    enforce_auth_rate_limit(
+        request, action="email_verification_request", identity=email,
+        limit=3, window_seconds=3600, ip_limit=15, ip_window_seconds=3600,
+    )
+    user = db.scalar(select(User).where(User.email == email, User.is_active.is_(True)))
+    if user is not None and not user.email_verified:
+        issue_account_token(
+            db, user_id=user.id, purpose="email_verification",
+            deliver=lambda purpose, token: _deliver_account_action(request)(
+                user.email, purpose, token,
+            ) if _deliver_account_action(request) else None,
+        )
+    return {"message": _ACCOUNT_GENERIC_MESSAGE}
+
+
+@router.post("/email/verification/confirm", response_model=AccountActionResponse)
+def confirm_email(
+    payload: AccountTokenRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    enforce_auth_rate_limit(
+        request, action="email_verification_confirm",
+        identity=token_digest(payload.token), limit=10, window_seconds=3600,
+        ip_limit=30, ip_window_seconds=3600,
+    )
+    user_id = consume_account_token(
+        db, raw_token=payload.token, purpose="email_verification",
+    )
+    if user_id is None:
+        raise HTTPException(status_code=400, detail="Link inválido ou expirado.")
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Link inválido ou expirado.")
+    user.email_verified = True
+    db.commit()
+    return {"message": "E-mail confirmado com sucesso."}
+
+
+@router.post("/password/forgot", response_model=AccountActionResponse, status_code=202)
+def request_password_reset(
+    payload: AccountEmailRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    email = str(payload.email).strip().lower()
+    enforce_auth_rate_limit(
+        request, action="password_reset_request", identity=email,
+        limit=3, window_seconds=3600, ip_limit=15, ip_window_seconds=3600,
+    )
+    user = db.scalar(select(User).where(User.email == email, User.is_active.is_(True)))
+    if user is not None:
+        issue_account_token(
+            db, user_id=user.id, purpose="password_reset",
+            deliver=lambda purpose, token: _deliver_account_action(request)(
+                user.email, purpose, token,
+            ) if _deliver_account_action(request) else None,
+        )
+    return {"message": _ACCOUNT_GENERIC_MESSAGE}
+
+
+@router.post("/password/reset", response_model=AccountActionResponse)
+def reset_password(
+    payload: PasswordResetRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    enforce_auth_rate_limit(
+        request, action="password_reset_confirm",
+        identity=token_digest(payload.token), limit=10, window_seconds=3600,
+        ip_limit=30, ip_window_seconds=3600,
+    )
+    user_id = consume_account_token(
+        db, raw_token=payload.token, purpose="password_reset",
+    )
+    if user_id is None:
+        raise HTTPException(status_code=400, detail="Link inválido ou expirado.")
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Link inválido ou expirado.")
+    user.password_hash = hash_password(payload.new_password)
+    db.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=utcnow())
+    )
+    db.commit()
+    return {"message": "Senha redefinida. Entre novamente com a nova senha."}

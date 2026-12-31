@@ -5,7 +5,7 @@ import {
   Plus, RefreshCw, Search, ShieldCheck, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
-  api, ApiError, login, logout, register, restoreSession,
+  api, ApiError, confirmEmail, login, logout, register, requestPasswordReset, resetPassword, restoreSession,
   type Asset, type Portfolio, type Position, type Transaction, type User, type WatchlistItem,
 } from "./lib/api";
 
@@ -29,17 +29,44 @@ function newIdempotencyKey() {
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "reset">("login");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verification = params.get("verify");
+    const reset = params.get("reset");
+    if (verification) {
+      confirmEmail(verification).then(() => setNotice("E-mail confirmado. Agora você pode entrar."))
+        .catch(() => setError("O link de confirmação é inválido ou expirou."));
+      window.history.replaceState({}, "", window.location.pathname);
+    } else if (reset) {
+      setResetToken(reset);
+      setMode("reset");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      const user = mode === "login" ? await login(email, password) : await register(email, name, password);
-      onAuthenticated(user);
+      if (mode === "reset") {
+        await resetPassword(resetToken, password);
+        setMode("login"); setPassword(""); setResetToken("");
+        setNotice("Senha redefinida. Entre com a nova senha.");
+      } else if (mode === "login") {
+        const user = await login(email, password);
+        onAuthenticated(user);
+      } else {
+        await register(email, name, password);
+        setMode("login");
+        setPassword("");
+        setNotice("Se a solicitação puder ser processada, você receberá instruções no e-mail informado.");
+      }
     } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível autenticar."); }
     finally { setBusy(false); }
   }
@@ -50,15 +77,16 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
       <div className="auth-foot"><ShieldCheck size={16}/> Seus recursos pessoais são isolados por conta.</div>
     </section>
     <section className="auth-panel"><form className="auth-card" onSubmit={submit}>
-      <span className="eyebrow">{mode === "login" ? "BEM-VINDO DE VOLTA" : "CRIE SUA CONTA"}</span>
-      <h2>{mode === "login" ? "Acesse o InvestAI" : "Comece sua jornada"}</h2>
-      <p className="muted">{mode === "login" ? "Entre para acessar suas carteiras e listas." : "Sua conta terá carteiras e watchlists privadas."}</p>
+      <span className="eyebrow">{mode === "login" ? "BEM-VINDO DE VOLTA" : mode === "register" ? "CRIE SUA CONTA" : "RECUPERAÇÃO DE ACESSO"}</span>
+      <h2>{mode === "login" ? "Acesse o InvestAI" : mode === "register" ? "Comece sua jornada" : "Defina uma nova senha"}</h2>
+      <p className="muted">{mode === "login" ? "Entre para acessar suas carteiras e listas." : mode === "register" ? "Sua conta terá carteiras e watchlists privadas." : "Escolha uma senha com pelo menos 12 caracteres."}</p>
       {mode === "register" && <label>Nome de exibição<input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="Como podemos chamar você?"/></label>}
-      <label>E-mail<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="voce@exemplo.com"/></label>
-      <label>Senha<input required type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={mode === "register" ? "Mínimo de 12 caracteres" : "Sua senha"}/></label>
-      {error && <div className="alert error" role="alert">{error}</div>}
-      <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : null}{mode === "login" ? "Entrar" : "Criar conta"}</button>
-      <button type="button" className="text-button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode === "login" ? "Ainda não tem conta? Criar conta" : "Já possui uma conta? Entrar"}</button>
+      {mode !== "reset" && <label>E-mail<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="voce@exemplo.com"/></label>}
+      <label>Senha<input required type="password" minLength={mode === "login" ? 1 : 12} maxLength={128} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={mode === "register" ? "Mínimo de 12 caracteres" : "Sua senha"}/></label>
+      {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}
+      <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : null}{mode === "login" ? "Entrar" : mode === "register" ? "Criar conta" : "Redefinir senha"}</button>
+      {mode === "login" && <button type="button" className="text-button" onClick={async()=>{setError("");setNotice("");try{await requestPasswordReset(email);setNotice("Se a solicitação puder ser processada, você receberá instruções no e-mail informado.");}catch(err){setError(err instanceof Error?err.message:"Não foi possível processar a solicitação.");}}}>Esqueci minha senha</button>}
+      {mode !== "reset" && <button type="button" className="text-button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setNotice("");}}>{mode === "login" ? "Ainda não tem conta? Criar conta" : "Já possui uma conta? Entrar"}</button>}
       <p className="legal-note">As operações registradas nesta plataforma são simulações. Nenhuma ordem real é enviada a corretoras.</p>
     </form></section>
   </main>;

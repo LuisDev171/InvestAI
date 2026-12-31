@@ -23,25 +23,35 @@ def client():
         finally: db.close()
     app.dependency_overrides[get_db] = override_db
     app.state.portfolio_test_session_factory = factory
+    app.state.portfolio_action_test_messages = []
+    app.state.account_email_sender = lambda email, purpose, token: app.state.portfolio_action_test_messages.append((email, purpose, token))
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
-        if hasattr(app.state, "portfolio_test_session_factory"):
-            delattr(app.state, "portfolio_test_session_factory")
+        for attribute in ("portfolio_test_session_factory", "portfolio_action_test_messages", "account_email_sender"):
+            if hasattr(app.state, attribute):
+                delattr(app.state, attribute)
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
 def register(client, suffix=None):
     suffix = suffix or uuid4().hex
+    email = f"portfolio-{suffix}@example.com"
+    password = "A-very-long-test-password-2026"
     response = client.post("/api/v1/auth/register", json={
-        "email": f"portfolio-{suffix}@example.com",
-        "display_name": "Portfolio Test",
-        "password": "A-very-long-test-password-2026",
+        "email": email, "display_name": "Portfolio Test", "password": password,
     })
-    assert response.status_code == 201, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    assert response.status_code == 202, response.text
+    tokens = [item for item in app.state.portfolio_action_test_messages
+              if item[0] == email and item[1] == "email_verification"]
+    assert tokens, "Registration must issue an email-verification token."
+    confirmed = client.post("/api/v1/auth/email/verification/confirm", json={"token": tokens[-1][2]})
+    assert confirmed.status_code == 200, confirmed.text
+    logged_in = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert logged_in.status_code == 200, logged_in.text
+    return {"Authorization": f"Bearer {logged_in.json()['access_token']}"}
 
 def seed_asset():
     factory = app.state.portfolio_test_session_factory

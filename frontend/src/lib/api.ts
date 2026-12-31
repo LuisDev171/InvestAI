@@ -94,14 +94,33 @@ export async function login(email: string, password: string): Promise<User> {
   return pair.user;
 }
 
-export async function register(email: string, displayName: string, password: string): Promise<User> {
-  const pair = await parseResponse<TokenPair>(await fetch(`${API_BASE}/auth/register`, {
+export async function register(email: string, displayName: string, password: string): Promise<void> {
+  await parseResponse<{ message: string }>(await fetch(`${API_BASE}/auth/register`, {
     method: "POST", credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, display_name: displayName, password }),
   }));
-  saveSession(pair);
-  return pair.user;
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await parseResponse<{ message: string }>(await fetch(`${API_BASE}/auth/password/forgot`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  }));
+}
+
+export async function confirmEmail(token: string): Promise<void> {
+  await parseResponse<{ message: string }>(await fetch(`${API_BASE}/auth/email/verification/confirm`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  }));
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await parseResponse<{ message: string }>(await fetch(`${API_BASE}/auth/password/reset`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+  }));
 }
 
 export async function logout(): Promise<void> {
