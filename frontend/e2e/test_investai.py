@@ -16,8 +16,9 @@ def email(label: str) -> str:
 
 
 def main() -> None:
-    first_email = email("first")
-    second_email = email("second")
+    first_email = "e2e-primary@investai.test"
+    second_email = "e2e-secondary@investai.test"
+    pending_email = email("pending")
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -29,10 +30,16 @@ def main() -> None:
         expect(page.get_by_role("heading", name="Acesse o InvestAI")).to_be_visible()
         assert page.evaluate("window.isSecureContext") is IS_HTTPS
         page.get_by_role("button", name="Ainda não tem conta? Criar conta").click()
-        page.get_by_label("Nome de exibição").fill("Conta Primária E2E")
-        page.get_by_label("E-mail").fill(first_email)
+        page.get_by_label("Nome de exibição").fill("Conta Pendente E2E")
+        page.get_by_label("E-mail").fill(pending_email)
         page.get_by_label("Senha").fill(PASSWORD)
         page.get_by_role("button", name="Criar conta").click()
+        expect(page.get_by_text("Se a solicitação puder ser processada, você receberá instruções no e-mail informado.")).to_be_visible()
+        expect(page.get_by_role("heading", name="Acesse o InvestAI")).to_be_visible()
+
+        page.get_by_label("E-mail").fill(first_email)
+        page.get_by_label("Senha").fill(PASSWORD)
+        page.get_by_role("button", name="Entrar").click()
         expect(page.get_by_role("heading", name="Seu panorama financeiro")).to_be_visible()
 
         # Refresh credentials are HttpOnly cookies, never browser storage.
@@ -114,11 +121,9 @@ def main() -> None:
         page.get_by_role("button", name="Sair").click()
         expect(page.get_by_role("heading", name="Acesse o InvestAI")).to_be_visible()
 
-        page.get_by_role("button", name="Ainda não tem conta? Criar conta").click()
-        page.get_by_label("Nome de exibição").fill("Conta Secundária E2E")
         page.get_by_label("E-mail").fill(second_email)
         page.get_by_label("Senha").fill(PASSWORD)
-        page.get_by_role("button", name="Criar conta").click()
+        page.get_by_role("button", name="Entrar").click()
         expect(page.get_by_role("heading", name="Seu panorama financeiro")).to_be_visible()
         page.get_by_role("button", name="Minhas carteiras").click()
         expect(page.get_by_text("Carteira privada E2E")).to_have_count(0)
