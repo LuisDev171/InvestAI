@@ -316,3 +316,73 @@ def test_failed_logout_clears_refresh_and_csrf_cookies(client):
     set_cookie = ";".join(response.headers.get_list("set-cookie"))
     assert "investai_refresh=" in set_cookie
     assert "investai_csrf=" in set_cookie
+
+
+def test_password_reset_uses_generic_response_and_revokes_all_sessions(client):
+    account = register(client, "reset-flow@example.com").json()
+    access = account["access_token"]
+    requested = client.post("/api/v1/auth/password/forgot", json={
+        "email": "reset-flow@example.com"
+    })
+    unknown = client.post("/api/v1/auth/password/forgot", json={
+        "email": "unknown-reset@example.com"
+    })
+    assert requested.status_code == unknown.status_code == 202
+    assert requested.json()["message"] == unknown.json()["message"]
+    token = [item for item in app.state.account_action_test_messages
+             if item[0] == "reset-flow@example.com" and item[1] == "password_reset"][-1][2]
+    changed = client.post("/api/v1/auth/password/reset", json={
+        "token": token, "new_password": "A-new-secure-password-2026"
+    })
+    assert changed.status_code == 200, changed.text
+    assert client.get("/api/v1/auth/me", headers={
+        "Authorization": f"Bearer {access}"
+    }).status_code == 401
+    login = client.post("/api/v1/auth/login", json={
+        "email": "reset-flow@example.com", "password": "A-new-secure-password-2026"
+    })
+    assert login.status_code == 200
+    assert client.post("/api/v1/auth/login", json={
+        "email": "reset-flow@example.com", "password": "A-very-long-test-password-2026"
+    }).status_code == 401
+
+
+def test_account_action_token_is_single_use(client):
+    register(client, "single-use@example.com")
+    requested = client.post("/api/v1/auth/password/forgot", json={
+        "email": "single-use@example.com"
+    })
+    assert requested.status_code == 202
+    token = [item for item in app.state.account_action_test_messages
+             if item[0] == "single-use@example.com" and item[1] == "password_reset"][-1][2]
+    payload = {"token": token, "new_password": "Another-secure-password-2026"}
+    assert client.post("/api/v1/auth/password/reset", json=payload).status_code == 200
+    replay = client.post("/api/v1/auth/password/reset", json=payload)
+    assert replay.status_code == 400
+
+
+def test_registration_does_not_create_session_before_email_confirmation(client):
+    from sqlalchemy import select
+    from app.models.user import User
+    from app.models.auth_session import AuthSession
+    email = "pending-verification@example.com"
+    response = client.post("/api/v1/auth/register", json={
+        "email": email, "display_name": "Pending User",
+        "password": "A-very-long-test-password-2026",
+    })
+    assert response.status_code == 202
+    with app.state.auth_test_session_factory() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None and user.email_verified is False
+        assert db.scalar(select(AuthSession).where(AuthSession.user_id == user.id)) is None
+    blocked = client.post("/api/v1/auth/login", json={
+        "email": email, "password": "A-very-long-test-password-2026",
+    })
+    assert blocked.status_code == 403
+    token = [item for item in app.state.account_action_test_messages
+             if item[0] == email and item[1] == "email_verification"][-1][2]
+    assert client.post("/api/v1/auth/email/verification/confirm",
+                       json={"token": token}).status_code == 200
+    assert client.post("/api/v1/auth/login", json={
+        "email": email, "password": "A-very-long-test-password-2026",
+    }).status_code == 200
