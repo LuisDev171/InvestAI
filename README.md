@@ -7,7 +7,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
-![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![Direitos](https://img.shields.io/badge/direitos-reservados-lightgrey)
 
 ![Página de apresentação do InvestAI](docs/img/vitrine-topo.jpg)
 
@@ -115,6 +115,8 @@ cd frontend && npm ci && npm run build && npm audit --audit-level=moderate
 
 A [página de apresentação](showcase/README.md) é estática e usa dados ilustrativos.
 
-## Licença
+## Direitos de uso
 
-[MIT](LICENSE).
+Copyright (c) 2026 Luis Dev (LuisDev171). Todos os direitos reservados. O código está público para consulta e avaliação técnica. Uso, cópia, modificação ou distribuição, inclusive comercial, dependem de autorização do autor.
+
+Contato: WhatsApp (12) 99249-8702 · Instagram @luisrlq171
