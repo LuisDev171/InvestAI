@@ -21,6 +21,8 @@ def client():
             db.close()
     app.dependency_overrides[get_db] = override_db
     app.state.auth_test_session_factory = factory
+    app.state.account_action_test_messages = []
+    app.state.account_email_sender = lambda email, purpose, token: app.state.account_action_test_messages.append((email, purpose, token))
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -28,6 +30,9 @@ def client():
         app.dependency_overrides.pop(get_db, None)
         if hasattr(app.state, "auth_test_session_factory"):
             delattr(app.state, "auth_test_session_factory")
+        for attribute in ("account_email_sender", "account_action_test_messages"):
+            if hasattr(app.state, attribute):
+                delattr(app.state, attribute)
         Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
