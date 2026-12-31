@@ -101,20 +101,31 @@ def _complete_login(response: Response, db: Session, user: User) -> TokenPair:
     return pair
 
 
-@router.post("/register", response_model=TokenPair, status_code=201)
-def register(payload: RegisterRequest, request: Request, response: Response,
+@router.post("/register", response_model=AccountActionResponse, status_code=202)
+def register(payload: RegisterRequest, request: Request,
              db: Annotated[Session, Depends(get_db)]):
     email = str(payload.email).strip().lower()
-    enforce_auth_rate_limit(request, action="register", identity=email, limit=5, window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
-    user = User(email=email, display_name=payload.display_name.strip(),
-                password_hash=hash_password(payload.password), role="USER", is_active=True)
-    db.add(user)
-    try:
-        db.flush()
-        return _complete_login(response, db, user)
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Não foi possível criar a conta com esses dados.") from exc
+    enforce_auth_rate_limit(request, action="register", identity=email, limit=5,
+                            window_seconds=3600, ip_limit=30, ip_window_seconds=3600)
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(email=email, display_name=payload.display_name.strip(),
+                    password_hash=hash_password(payload.password), role="USER",
+                    is_active=True, email_verified=False)
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            user = db.scalar(select(User).where(User.email == email))
+    if user is not None and user.is_active and not user.email_verified:
+        issue_account_token(
+            db, user_id=user.id, purpose="email_verification",
+            deliver=lambda purpose, token: _deliver_account_action(request)(
+                user.email, purpose, token,
+            ) if _deliver_account_action(request) else None,
+        )
+    return {"message": "Se a solicitação puder ser processada, você receberá instruções no e-mail informado."}
 
 
 @router.post("/login", response_model=TokenPair)
@@ -126,7 +137,7 @@ def login(payload: LoginRequest, request: Request, response: Response,
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
                             headers={"WWW-Authenticate": "Bearer"})
-    if password_needs_rehash(user.password_hash):
+    if not user.email_verified:\n        raise HTTPException(status_code=403, detail="Confirme seu e-mail antes de entrar.")\n    if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     return _complete_login(response, db, user)
 
