@@ -140,7 +140,8 @@ def login(payload: LoginRequest, request: Request, response: Response,
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
                             headers={"WWW-Authenticate": "Bearer"})
     if not user.email_verified:
-        raise HTTPException(status_code=403, detail="Confirme seu e-mail antes de entrar.")
+        raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.",
+                            headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     return _complete_login(response, db, user)
