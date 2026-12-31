@@ -1,87 +1,120 @@
 # InvestAI
 
-**Investment Intelligence Platform** — plataforma de análise, comparação e simulação financeira.
+**Plataforma educacional de análise, comparação e simulação financeira.** Projeto de engenharia de software com foco em transparência dos dados, rastreabilidade e segurança.
 
-> O InvestAI é um projeto de software para fins educacionais e informativos. Simulações são hipóteses matemáticas, não previsões nem garantias de retorno. O produto não deve ser tratado como recomendação individual de compra ou venda de ativos.
+[![CI](https://github.com/LuisDev171/InvestAI/actions/workflows/ci.yml/badge.svg)](https://github.com/LuisDev171/InvestAI/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
-## Visão do produto
+![Página de apresentação do InvestAI](docs/img/vitrine-topo.jpg)
 
-- Dashboard de indicadores e acompanhamento;
-- catálogo de classes e produtos financeiros;
-- comparação transparente de características, custos, liquidez e riscos;
-- simulador de cenários com memória de cálculo;
-- carteiras informadas pelo usuário e carteiras hipotéticas;
-- relatórios rastreáveis;
-- assistente de IA fundamentado em dados identificados.
+> **Aviso.** O InvestAI é um projeto educacional e informativo. Simulações são hipóteses matemáticas, não previsões nem garantias de retorno. O produto não é recomendação individual de compra ou venda de ativos. Os preços do provedor de dados atual são **fictícios** (MOCK).
+
+## Estado do projeto
+
+Em desenvolvimento. **Não está pronto para produção** (veja [o que falta](#o-que-ainda-falta)).
+
+| Área | Situação |
+| --- | --- |
+| Catálogo de ativos (CRUD, filtros, desativação) | Pronto |
+| Registro de fontes de dados com proveniência | Pronto |
+| Cotações históricas (fonte, data, unidade, status de qualidade) | Pronto |
+| Ingestão de dados (provedor MOCK determinístico) | Pronto |
+| Cadastro e login (JWT de acesso, refresh em cookie HttpOnly, CSRF) | Pronto |
+| Carteiras virtuais, operações simuladas, posições e watchlist | Pronto |
+| Observabilidade (logs JSON, métricas Prometheus, alertas) | Pronto |
+| Backup e restauração do PostgreSQL com teste automatizado | Pronto |
+| Simulador de cenários com memória de cálculo | Planejado |
+| Provedor de dados reais | Planejado (depende de API licenciada) |
+| Assistente de IA baseado em dados identificados | Planejado |
 
 ## Arquitetura
 
-Monólito modular com React/TypeScript/Vite, FastAPI/Pydantic, PostgreSQL e Redis. Redis fornece o estado compartilhado do rate limiter e circuit breaker de provedores. A camada de proteção ainda não está conectada a nenhum provedor financeiro real.
+Monólito modular:
 
-## Requisitos
+- **Frontend:** React, TypeScript e Vite.
+- **Backend:** FastAPI, Pydantic, SQLAlchemy e Alembic (4 migrações), organizado por módulos (`assets`, `auth`, `data_sources`, `market_data`, `portfolios`).
+- **Banco:** PostgreSQL. **Redis** guarda apenas estado auxiliar (limite de tentativas de login e circuit breaker), nunca dados financeiros oficiais.
+- **Infra:** Docker Compose (desenvolvimento e staging), Prometheus, Alertmanager e GitHub Actions.
 
-- Python 3.12 recomendado;
-- Node.js LTS e npm;
-- Docker Desktop com Docker Compose;
-- Git.
+Detalhes em [`docs/architecture/overview.md`](docs/architecture/overview.md).
+
+## Segurança
+
+- Senhas com hash Argon2id, tokens de acesso de curta duração e **refresh token em cookie HttpOnly** ([ADR-0001](docs/security/adr-0001-httponly-refresh-cookie.md)).
+- Proteção **CSRF** e **limite de tentativas de login** compartilhado via Redis, por conta e por IP.
+- Camada de transporte para provedores externos que bloqueia hosts fora da lista permitida, IPs privados e loopback, redirecionamentos, respostas grandes demais e DNS rebinding (`safe_transport`, com testes).
+- Rate limit e **circuit breaker** por provedor, que falham fechados quando o Redis está indisponível.
+- Logs estruturados sem query string, cabeçalhos ou corpo das requisições.
+
+Documentos: [identidade e acesso](docs/security/identity-and-access.md), [baseline do frontend](docs/security/frontend-security-baseline.md), [transporte de provedores](docs/security/provider-transport-operations.md).
+
+## Testes
+
+- Mais de 150 testes no backend (`pytest`), incluindo concorrência e atomicidade em PostgreSQL real.
+- Teste ponta a ponta do frontend (`frontend/e2e`).
+- Teste de backup e restauração do banco.
+- CI com build do frontend e `npm audit`.
 
 ## Executar localmente
 
-```powershell
+Requisitos: Python 3.12, Node.js LTS, Docker com Docker Compose e Git.
+
+```bash
 git clone https://github.com/LuisDev171/InvestAI.git
 cd InvestAI
-Copy-Item .env.example .env
-docker compose up -d
+cp .env.example .env          # no Windows (PowerShell): Copy-Item .env.example .env
+docker compose up -d          # PostgreSQL, Redis e serviços de apoio
 ```
 
 Backend:
 
-```powershell
+```bash
 cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+source .venv/bin/activate     # no Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-Frontend em outro terminal:
+Frontend, em outro terminal:
 
-```powershell
+```bash
 cd frontend
 npm ci
 npm run dev
 ```
 
-- API: http://localhost:8000
-- OpenAPI: http://localhost:8000/docs
-- Liveness: http://localhost:8000/health
-- Readiness (inclui Redis e PostgreSQL): http://localhost:8000/ready
-- Métricas Prometheus (restrinja à rede interna): http://localhost:8000/metrics
-- Frontend: http://localhost:5173
+| Serviço | Endereço |
+| --- | --- |
+| API | http://localhost:8000 |
+| Documentação OpenAPI | http://localhost:8000/docs |
+| Liveness | http://localhost:8000/health |
+| Readiness (Redis e PostgreSQL) | http://localhost:8000/ready |
+| Métricas Prometheus (restrinja à rede interna) | http://localhost:8000/metrics |
+| Frontend | http://localhost:5173 |
 
-## Verificações
+Verificações:
 
-```powershell
-cd backend
-pytest -q
+```bash
+cd backend && pytest -q
+cd frontend && npm ci && npm run build && npm audit --audit-level=moderate
 ```
 
-```powershell
-cd frontend
-npm ci
-npm run build
-npm audit --audit-level=moderate
-```
+## O que ainda falta
 
-## Segurança e estado
+- Provedor de dados financeiros real (e a política de egress/firewall que ele exige).
+- Gestor de segredos e tracing distribuído.
+- Simulador de cenários e assistente de IA.
+- Revisão externa de segurança.
+- Demonstração online do frontend operacional.
 
-- O endpoint `/health` verifica apenas se o processo responde.
-- O endpoint `/ready` verifica Redis e PostgreSQL (`SELECT 1`); retorna 503 quando uma dependência falha.
-- Logs HTTP estruturados em JSON incluem request ID, rota, status e duração; query strings, cabeçalhos e corpos não são registrados.
-- O endpoint `/metrics` expõe métricas Prometheus de contagem e duração HTTP; mantenha-o restrito à rede interna.
-- Detalhes operacionais: [Observabilidade](docs/operations/observability.md) e [Testes de resiliência](docs/operations/resilience-testing.md).
-- A dependência `get_provider_resilience` entrega a proteção Redis-backed aos módulos internos; sem lifespan/configuração, retorna 503.
-- O guard usa Redis compartilhado e falha fechado quando não consegue avaliar as políticas.
-- A aplicação não chama APIs financeiras externas. O MOCK permanece como única fonte de ingestão habilitada.
-- Egress/firewall, gestor de segredos, autenticação/autorização, tracing distribuído, exporters de infraestrutura e revisão externa continuam pendentes.
-- O projeto não está pronto para produção.
+A [página de apresentação](showcase/README.md) é estática e usa dados ilustrativos.
+
+## Licença
+
+[MIT](LICENSE).
